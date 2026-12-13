@@ -77,24 +77,24 @@ sequenceDiagram
     actor P as Player (browser)
     participant G as OneWrongStep.sol
     participant T as cUSDT (ERC-7984)
-    participant K as Zama relayer / KMS
+    participant K as Zama relayer and KMS
 
-    P->>G: startGame(encrypted stake, proof, session key)  [the round's ONLY wallet prompt]
-    G->>T: confidentialTransferFrom(player → game, encrypted stake)
-    G->>G: 9 × FHE.randEuint8 → encrypted trap masks (board committed; handles emitted)
-    loop each row, sent by the session key
+    P->>G: startGame(encrypted stake, proof, session key) - the only wallet prompt
+    G->>T: confidentialTransferFrom(player to game, encrypted stake)
+    G->>G: 9 x FHE.randEuint8 = encrypted trap masks, handles emitted (board committed)
+    loop Each row, sent by the session key
         P->>G: step(col)
-        G->>G: isTrap = FHE.ne(row & (1 << col), 0), mark ONLY that bit publicly decryptable
+        G->>G: isTrap = bit col of the encrypted row, only that bit made publicly decryptable
         P->>K: publicDecrypt(isTrap)
         K-->>P: cleartext bit + KMS signature
-        P->>G: resolveStep(bit, signature), verified by FHE.checkSignatures
-        G-->>P: safe → next row, multiplier grows | trap → round lost
+        P->>G: resolveStep(bit, signature), checked by FHE.checkSignatures
+        G-->>P: safe = next row and a bigger multiplier, trap = round lost
     end
-    P->>G: cashOut() (or clear row 9: automatic payout)
-    G->>T: confidentialTransfer(game → player, stake × multiplier computed under FHE)
-    Note over G: round over → all 9 rows become publicly decryptable
+    P->>G: cashOut(), or clear row 9 for an automatic payout
+    G->>T: confidentialTransfer(game to player, stake x multiplier computed under FHE)
+    Note over G: Round over, all 9 rows become publicly decryptable
     P->>K: publicDecrypt(all 9 rows)
-    P->>G: publishBoard(board, signature) → BoardVerified event (anyone can call)
+    P->>G: publishBoard(board, signature) emits BoardVerified (anyone can call)
 ```
 
 **One wallet confirmation per round.** The browser keeps a small session key per player address. `startGame`
