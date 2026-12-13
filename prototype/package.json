@@ -1,0 +1,29 @@
+{
+  "name": "one-wrong-step-web",
+  "version": "1.0.0",
+  "description": "One Wrong Step: three.js frontend for the confidential trap-bridge game (Zama FHEVM, Sepolia)",
+  "scripts": {
+    "dev": "DEV=1 node scripts/serve-site.mjs . 5173",
+    "build": "node scripts/build-site.mjs",
+    "serve": "node scripts/serve-site.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "keywords": [
+    "zama",
+    "fhevm",
+    "three.js",
+    "game",
+    "erc7984"
+  ],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/fredoka": "^5.3.1",
+    "@fontsource/lilita-one": "^5.3.1",
+    "@zama-fhe/relayer-sdk": "^0.4.1",
+    "ethers": "^6.16.0",
+    "three": "^0.160.0"
+  },
+  "private": true
+}

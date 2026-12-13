@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One Wrong Step — asset showcase</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#9fd0f2;font-family:"Trebuchet MS",system-ui,sans-serif}
+  canvas{display:block}
+  #nav{position:fixed;left:8px;top:8px;display:flex;flex-wrap:wrap;gap:4px;max-width:96vw}
+  #nav a{font-size:12px;font-weight:700;color:#24415e;background:rgba(255,255,255,.75);padding:3px 8px;border-radius:999px;text-decoration:none}
+  #nav a.on{background:#24415e;color:#fff}
+</style>
+</head>
+<body>
+<div id="nav"></div>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="./assets-showcase.js"></script>
+</body>
+</html>

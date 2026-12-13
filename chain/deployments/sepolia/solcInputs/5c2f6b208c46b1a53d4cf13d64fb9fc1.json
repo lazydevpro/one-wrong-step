@@ -1,0 +1,37 @@
+{
+  "language": "Solidity",
+  "sources": {
+    "contracts/Faucet.sol": {
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.27;\n\ninterface IMintableUSDT {\n    function mint(address to, uint256 amount) external;\n    function approve(address spender, uint256 amount) external returns (bool);\n}\n\ninterface IConfidentialWrapper {\n    function wrap(address to, uint256 amount) external;\n}\n\n/// @title Test-token faucet for One Wrong Step\n/// @notice One transaction instead of three: mints mock USDT (public mint on Zama's Sepolia mock) and wraps it\n/// straight into the caller's confidential cUSDT balance.\ncontract Faucet {\n    uint256 public constant DRIP = 100 * 1e6; // 100 cUSDT (6 decimals)\n    IMintableUSDT public immutable usdt;\n    IConfidentialWrapper public immutable cusdt;\n\n    constructor(IMintableUSDT usdt_, IConfidentialWrapper cusdt_) {\n        usdt = usdt_;\n        cusdt = cusdt_;\n    }\n\n    function drip() external {\n        usdt.mint(address(this), DRIP);\n        usdt.approve(address(cusdt), DRIP);\n        cusdt.wrap(msg.sender, DRIP);\n    }\n}\n"
+    }
+  },
+  "settings": {
+    "metadata": {
+      "bytecodeHash": "none",
+      "useLiteralContent": true
+    },
+    "optimizer": {
+      "enabled": true,
+      "runs": 800
+    },
+    "evmVersion": "cancun",
+    "outputSelection": {
+      "*": {
+        "*": [
+          "abi",
+          "evm.bytecode",
+          "evm.deployedBytecode",
+          "evm.methodIdentifiers",
+          "metadata",
+          "devdoc",
+          "userdoc",
+          "storageLayout",
+          "evm.gasEstimates"
+        ],
+        "": [
+          "ast"
+        ]
+      }
+    }
+  }
+}

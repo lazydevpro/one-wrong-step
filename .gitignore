@@ -1,0 +1,22 @@
+# dependencies and build output
+node_modules/
+deploy/
+coverage/
+coverage.json
+
+# secrets: keys live in Hardhat vars (outside the repo), never in files
+.env
+.env.*
+*.pem
+*.key
+
+# local tooling and notes
+.DS_Store
+.claude/
+.vscode/
+research.md
+submission/
+*.log
+
+# design reference images (not needed to build or run)
+prototype/reference/

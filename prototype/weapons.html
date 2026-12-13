@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Weapons</title>
+<style>html,body{margin:0;height:100%;overflow:hidden}#l{position:fixed;top:8px;left:8px;font:14px sans-serif;background:#fff;padding:6px;border-radius:6px}</style></head>
+<body><div id="l"></div>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+// Orientation check for weapons.js: every weapon in a row on a grid, with its origin axes
+// (red +X, green +Y, blue +Z). ?raw=1 shows the models with no rotation applied.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createRenderer, createSky, createLights } from './look.js';
+import { WEAPON_DEFS, loadWeapons, makeWeapon } from './weapons.js';
+const q = new URLSearchParams(location.search);
+if (q.get('raw')) for (const d of Object.values(WEAPON_DEFS)) d.rot = [0, 0, 0];
+const renderer = createRenderer();
+const scene = new THREE.Scene(); createSky(scene); createLights(scene, renderer);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(Number(q.get('cx') ?? 6), Number(q.get('cy') ?? 7), Number(q.get('cz') ?? 16));
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(6, 1, 0); controls.update();
+scene.add(new THREE.GridHelper(30, 30));
+await loadWeapons();
+const names = Object.keys(WEAPON_DEFS);
+names.forEach((n, i) => {
+  const w = makeWeapon(n); w.position.set(i * 2.2 - 1, n === 'axe' ? 5.5 : 0, 0);
+  w.add(new THREE.AxesHelper(1.2)); scene.add(w);
+});
+document.getElementById('l').textContent = names.join(' · ');
+window.scene = scene;
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+</script></body></html>

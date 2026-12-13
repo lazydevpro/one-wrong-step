@@ -1,0 +1,108 @@
+{
+  "address": "0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF",
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "contract IMintableUSDT",
+          "name": "usdt_",
+          "type": "address"
+        },
+        {
+          "internalType": "contract IConfidentialWrapper",
+          "name": "cusdt_",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "DRIP",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "cusdt",
+      "outputs": [
+        {
+          "internalType": "contract IConfidentialWrapper",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "drip",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "usdt",
+      "outputs": [
+        {
+          "internalType": "contract IMintableUSDT",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "transactionHash": "0x6d8d824d94d5cbe9dc6aa614081426255aa04ef2478599e471dcbc859a5ae0e1",
+  "receipt": {
+    "to": null,
+    "from": "0xE37FC2A53Db71f07c2E1C40f961f5a670Dc883F4",
+    "contractAddress": "0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF",
+    "transactionIndex": 80,
+    "gasUsed": "1299733",
+    "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "blockHash": "0xd0961af3dbdc0a2c3c3cdcc9000a59b6c7095c9f485d733a78d84d1933bdb556",
+    "transactionHash": "0x6d8d824d94d5cbe9dc6aa614081426255aa04ef2478599e471dcbc859a5ae0e1",
+    "logs": [],
+    "blockNumber": 12321113,
+    "cumulativeGasUsed": "80644611",
+    "status": 1,
+    "byzantium": true
+  },
+  "args": [
+    "0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0",
+    "0x4E7B06D78965594eB5EF5414c357ca21E1554491"
+  ],
+  "numDeployments": 1,
+  "solcInputHash": "5c2f6b208c46b1a53d4cf13d64fb9fc1",
+  "metadata": "{\"compiler\":{\"version\":\"0.8.27+commit.40a35a09\"},\"language\":\"Solidity\",\"output\":{\"abi\":[{\"inputs\":[{\"internalType\":\"contract IMintableUSDT\",\"name\":\"usdt_\",\"type\":\"address\"},{\"internalType\":\"contract IConfidentialWrapper\",\"name\":\"cusdt_\",\"type\":\"address\"}],\"stateMutability\":\"nonpayable\",\"type\":\"constructor\"},{\"inputs\":[],\"name\":\"DRIP\",\"outputs\":[{\"internalType\":\"uint256\",\"name\":\"\",\"type\":\"uint256\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"cusdt\",\"outputs\":[{\"internalType\":\"contract IConfidentialWrapper\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"drip\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"usdt\",\"outputs\":[{\"internalType\":\"contract IMintableUSDT\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"}],\"devdoc\":{\"kind\":\"dev\",\"methods\":{},\"title\":\"Test-token faucet for One Wrong Step\",\"version\":1},\"userdoc\":{\"kind\":\"user\",\"methods\":{},\"notice\":\"One transaction instead of three: mints mock USDT (public mint on Zama's Sepolia mock) and wraps it straight into the caller's confidential cUSDT balance.\",\"version\":1}},\"settings\":{\"compilationTarget\":{\"contracts/Faucet.sol\":\"Faucet\"},\"evmVersion\":\"cancun\",\"libraries\":{},\"metadata\":{\"bytecodeHash\":\"none\",\"useLiteralContent\":true},\"optimizer\":{\"enabled\":true,\"runs\":800},\"remappings\":[]},\"sources\":{\"contracts/Faucet.sol\":{\"content\":\"// SPDX-License-Identifier: MIT\\npragma solidity ^0.8.27;\\n\\ninterface IMintableUSDT {\\n    function mint(address to, uint256 amount) external;\\n    function approve(address spender, uint256 amount) external returns (bool);\\n}\\n\\ninterface IConfidentialWrapper {\\n    function wrap(address to, uint256 amount) external;\\n}\\n\\n/// @title Test-token faucet for One Wrong Step\\n/// @notice One transaction instead of three: mints mock USDT (public mint on Zama's Sepolia mock) and wraps it\\n/// straight into the caller's confidential cUSDT balance.\\ncontract Faucet {\\n    uint256 public constant DRIP = 100 * 1e6; // 100 cUSDT (6 decimals)\\n    IMintableUSDT public immutable usdt;\\n    IConfidentialWrapper public immutable cusdt;\\n\\n    constructor(IMintableUSDT usdt_, IConfidentialWrapper cusdt_) {\\n        usdt = usdt_;\\n        cusdt = cusdt_;\\n    }\\n\\n    function drip() external {\\n        usdt.mint(address(this), DRIP);\\n        usdt.approve(address(cusdt), DRIP);\\n        cusdt.wrap(msg.sender, DRIP);\\n    }\\n}\\n\",\"keccak256\":\"0xb174c1a97f427e76c9cb048521bed169fcb48b112499cd06818f9dcd8479d272\",\"license\":\"MIT\"}},\"version\":1}",
+  "bytecode": "0x60c060405234801561000f575f5ffd5b5060405161038f38038061038f83398101604081905261002e9161005c565b6001600160a01b039182166080521660a052610094565b6001600160a01b0381168114610059575f5ffd5b50565b5f5f6040838503121561006d575f5ffd5b825161007881610045565b602084015190925061008981610045565b809150509250929050565b60805160a0516102c16100ce5f395f818160ba0152818161016f015261022d01525f818160530152818160fb01526101a101526102c15ff3fe608060405234801561000f575f5ffd5b506004361061004a575f3560e01c80632f48ab7d1461004e5780639f678cca14610092578063a437c45e1461009c578063d4fd0fd3146100b5575b5f5ffd5b6100757f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b0390911681526020015b60405180910390f35b61009a6100dc565b005b6100a76305f5e10081565b604051908152602001610089565b6100757f000000000000000000000000000000000000000000000000000000000000000081565b6040516340c10f1960e01b81523060048201526305f5e10060248201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316906340c10f19906044015f604051808303815f87803b158015610144575f5ffd5b505af1158015610156573d5f5f3e3d5ffd5b505060405163095ea7b360e01b81526001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000811660048301526305f5e10060248301527f000000000000000000000000000000000000000000000000000000000000000016925063095ea7b391506044016020604051808303815f875af11580156101e9573d5f5f3e3d5ffd5b505050506040513d601f19601f8201168201806040525081019061020d919061028e565b50604051635f9bb63d60e11b81523360048201526305f5e10060248201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b03169063bf376c7a906044015f604051808303815f87803b158015610276575f5ffd5b505af1158015610288573d5f5f3e3d5ffd5b50505050565b5f6020828403121561029e575f5ffd5b815180151581146102ad575f5ffd5b939250505056fea164736f6c634300081b000a",
+  "deployedBytecode": "0x608060405234801561000f575f5ffd5b506004361061004a575f3560e01c80632f48ab7d1461004e5780639f678cca14610092578063a437c45e1461009c578063d4fd0fd3146100b5575b5f5ffd5b6100757f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b0390911681526020015b60405180910390f35b61009a6100dc565b005b6100a76305f5e10081565b604051908152602001610089565b6100757f000000000000000000000000000000000000000000000000000000000000000081565b6040516340c10f1960e01b81523060048201526305f5e10060248201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316906340c10f19906044015f604051808303815f87803b158015610144575f5ffd5b505af1158015610156573d5f5f3e3d5ffd5b505060405163095ea7b360e01b81526001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000811660048301526305f5e10060248301527f000000000000000000000000000000000000000000000000000000000000000016925063095ea7b391506044016020604051808303815f875af11580156101e9573d5f5f3e3d5ffd5b505050506040513d601f19601f8201168201806040525081019061020d919061028e565b50604051635f9bb63d60e11b81523360048201526305f5e10060248201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b03169063bf376c7a906044015f604051808303815f87803b158015610276575f5ffd5b505af1158015610288573d5f5f3e3d5ffd5b50505050565b5f6020828403121561029e575f5ffd5b815180151581146102ad575f5ffd5b939250505056fea164736f6c634300081b000a",
+  "devdoc": {
+    "kind": "dev",
+    "methods": {},
+    "title": "Test-token faucet for One Wrong Step",
+    "version": 1
+  },
+  "userdoc": {
+    "kind": "user",
+    "methods": {},
+    "notice": "One transaction instead of three: mints mock USDT (public mint on Zama's Sepolia mock) and wraps it straight into the caller's confidential cUSDT balance.",
+    "version": 1
+  },
+  "storageLayout": {
+    "storage": [],
+    "types": null
+  }
+}
