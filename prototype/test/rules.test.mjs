@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../rules.js';
+import * as O from '../odds.js';
 
 // multiplierAfter(0..9) as returned by the deployed contract (chain/test/OneWrongStep.ts asserts the same table).
-const CONTRACT_TABLE_BPS = [10000, 12933, 16726, 21631, 27975, 54271, 105285, 204252, 396248, 768721];
+const CONTRACT_TABLE_BPS = [10000, 12929, 17233, 22969, 30615, 60473, 119452, 235953, 466077, 920641];
 
 // Small deterministic PRNG (mulberry32) so the statistical tests are reproducible.
 function seeded(seed) {
@@ -25,14 +26,35 @@ test('grid and odds match the contract constants', () => {
 
 test('multiplier uses the same truncating basis-point math as multiplierAfter()', () => {
   assert.deepEqual(CONTRACT_TABLE_BPS.map((_, rows) => R.multiplierAfterBps(rows)), CONTRACT_TABLE_BPS);
-  assert.equal(R.multiplierAfter(9), 76.8721);
+  assert.equal(R.multiplierAfter(9), 92.0641);
 });
 
-test('each row keeps a 3% house edge: factor × survival probability = 0.97', () => {
-  for (let r = 0; r < R.ROWS; r++) {
-    const factor = (r < R.EASY_ROWS ? R.EASY_FACTOR_BPS : R.HARD_FACTOR_BPS) / R.BPS;
-    assert.ok(Math.abs(factor * (1 - R.trapOdds(r)) - 0.97) < 1e-4, `row ${r}`);
+test('factors are 1 / P(safe), rounded down, and P(safe) matches the exact board distribution', () => {
+  assert.equal(R.FAIR_EASY_BPS, Math.floor(R.BPS / R.safeChance(0)));
+  assert.equal(R.FAIR_HARD_BPS, Math.floor(R.BPS / R.safeChance(8)));
+  assert.equal(R.PEEK_EASY_BPS, Math.floor(R.BPS / R.peekSafeChance(0)));
+  assert.equal(R.PEEK_HARD_BPS, Math.floor(R.BPS / R.peekSafeChance(8)));
+  // The closed forms agree with the exact 32-mask distribution (averaged over columns).
+  for (const r of [0, 8]) {
+    const d = O.rowDistribution(r);
+    const avgSafe = [0, 1, 2, 3, 4].reduce((s, c) => s + d.reduce((t, pr, m) => t + (R.isTrap(m, c) ? 0 : pr), 0), 0) / 5;
+    assert.ok(Math.abs(avgSafe - R.safeChance(r)) < 1e-12, `row ${r}`);
   }
+});
+
+test('constant 3% edge: cashing out after any row returns 97% on average', () => {
+  for (const { rows, rtp } of O.cashOutTable()) assert.ok(rtp > 0.969 && rtp <= 0.97, `rows ${rows}: ${rtp}`);
+});
+
+test('the house wins against every strategy, peek included (exact optimum over all strategies)', () => {
+  const best = O.bestPossibleReturn();
+  assert.ok(best < 0.971 && best > 0.969, `best possible return ${best}`);
+  assert.ok(O.bestPossibleReturn({ allowPeek: false }) < 0.971);
+});
+
+test('a peeked row pays its smaller peek factor', () => {
+  assert.equal(R.nextMultiplierBps(12929, 1, true), Math.floor((12929 * R.PEEK_EASY_BPS) / R.BPS));
+  assert.ok(R.multiplierAfter(9, 4) < R.multiplierAfter(9));
 });
 
 test('isTrap reads bit c of the row mask', () => {

@@ -19,8 +19,8 @@ functionality) the board, the stake and the payout must live onchain under FHE:
 - Step = choose a column (public). The contract computes `isTrap` under FHE, makes **only that bit**
   publicly decryptable, and anyone relays the KMS-signed result back (`resolveStep`, verified with
   `FHE.checkSignatures`). Trap → game lost, stake kept by the house. Safe → row advances.
-- Multiplier (public, basis points) grows per safe row by `0.97 / (1 − p)`: ×1.2933 (p 25 %), ×1.94
-  (p 50 %); clearing all 9 rows pays 76.87× automatically.
+- Multiplier (public, basis points) is fair odds minus a constant 3% (v2): `0.97 / P(reach row k)`, factors `1 / P(safe)` = ×1.3329 (p 25 %), ×1.9753
+  (p 50 %); a peeked row pays `1 / P(safe with peek)` and must be stepped. Clearing all 9 rows pays 92.06× automatically.
 - **Cash out** any time after ≥1 safe row and with no step pending: payout = `stake × multiplier`
   computed under FHE and sent as an encrypted cUSDT transfer.
 - **Scout peek** (1 per game): privately reveals one tile of the next row to the player only

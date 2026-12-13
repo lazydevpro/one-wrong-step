@@ -20,8 +20,16 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
     uint8 public constant COLS = 5;
     uint8 public constant EASY_ROWS = 4; // rows [0, 4) have 25% traps per tile, the rest 50%
     uint64 public constant BPS = 10_000;
-    uint64 public constant EASY_FACTOR_BPS = 12_933; // 0.97 / 0.75
-    uint64 public constant HARD_FACTOR_BPS = 19_400; // 0.97 / 0.50
+    // Payouts are fair odds minus a constant 3% house edge, taken once: after k safe rows the multiplier is
+    // 0.97 / P(reaching row k), so every strategy (any cash-out row, any tiles, with or without the peek)
+    // returns 97% on average. Each factor is 1 / P(safe) for that row, rounded down:
+    //   P(safe) = (1 - p) + p^5 / 5   (p = per-tile trap odds; an all-trap row gets one tile cleared)
+    //   with the peek (peek a tile, step there if safe, else on another): 1 - p^2 + 2 p^5 / 5
+    uint64 public constant EDGE_BPS = 300; // 3%, applied once (on the first row)
+    uint64 public constant FAIR_EASY_BPS = 13_329; // 1 / 0.7501953125 (rows 1-4)
+    uint64 public constant FAIR_HARD_BPS = 19_753; // 1 / 0.50625 (rows 5-9)
+    uint64 public constant PEEK_EASY_BPS = 10_662; // 1 / 0.937890625, a row played with the scout peek
+    uint64 public constant PEEK_HARD_BPS = 13_114; // 1 / 0.7625
 
     enum Status {
         None,
@@ -46,6 +54,7 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
         ebool pendingTrap; // encrypted result of the pending step
         ebool peekResult; // encrypted result of the scout peek (player-only)
         uint8 peekCol;
+        uint8 peekRow; // the row the peek was used on: that row pays the peek factor and must be stepped
         euint8[ROWS] board; // encrypted 5-bit trap masks, bit c set = tile c is a trap
         uint8[ROWS] revealedBoard; // filled by publishBoard after the game
     }
@@ -70,6 +79,7 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
     error BadColumn();
     error NothingToCashOut();
     error PeekAlreadyUsed();
+    error PeekCommitted();
     error GameNotOver();
     error AlreadyVerified();
     error NotYourGame();
@@ -165,7 +175,7 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
             return;
         }
         g.row = row + 1;
-        g.multiplierBps = (g.multiplierBps * (row < EASY_ROWS ? EASY_FACTOR_BPS : HARD_FACTOR_BPS)) / BPS;
+        g.multiplierBps = nextMultiplier(g.multiplierBps, row, g.peekUsed && g.peekRow == row);
         emit StepResolved(gameId, row, col, false, g.multiplierBps);
         if (g.row == ROWS) _payOut(gameId, g, Status.Won);
     }
@@ -175,6 +185,9 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
         Game storage g = _auth(gameId);
         if (g.pending) revert StepPending();
         if (g.row == 0) revert NothingToCashOut();
+        // A peek commits the player to stepping on that row (it is priced as a safer row). Without this,
+        // "peek, then cash out if it shows a trap" would be a free option worth more than the edge.
+        if (g.peekUsed && g.peekRow == g.row) revert PeekCommitted();
         _payOut(gameId, g, Status.CashedOut);
     }
 
@@ -186,6 +199,7 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
 
     /// @notice Scout peek: privately learn whether one tile of the next row is a trap. The result is
     /// ACL-granted to the player (and their session key) only; nobody else learns it. Once per game.
+    /// The peeked row pays the (smaller) peek factor, and the player must step on it before cashing out.
     function peek(uint256 gameId, uint8 col) external {
         Game storage g = _auth(gameId);
         if (g.pending) revert StepPending();
@@ -198,6 +212,7 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
         g.peekUsed = true;
         g.peekResult = trap;
         g.peekCol = col;
+        g.peekRow = g.row;
         emit Peeked(gameId, g.row, col, FHE.toBytes32(trap));
     }
 
@@ -240,6 +255,7 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
         uint8 pendingCol;
         bool peekUsed;
         uint8 peekCol;
+        uint8 peekRow;
         bool boardVerified;
         uint64 multiplierBps;
         bytes32 stake;
@@ -259,6 +275,7 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
             pendingCol: g.pendingCol,
             peekUsed: g.peekUsed,
             peekCol: g.peekCol,
+            peekRow: g.peekRow,
             boardVerified: g.boardVerified,
             multiplierBps: g.multiplierBps,
             stake: FHE.toBytes32(g.stake),
@@ -278,10 +295,19 @@ contract OneWrongStep is ZamaEthereumConfig, Ownable {
         return _games[gameId].revealedBoard;
     }
 
-    /// @notice Multiplier after clearing `rows` rows, in basis points.
+    /// @notice Multiplier after clearing `rows` rows without using the peek, in basis points.
     function multiplierAfter(uint8 rows) public pure returns (uint64 m) {
         m = BPS;
-        for (uint8 r = 0; r < rows; r++) m = (m * (r < EASY_ROWS ? EASY_FACTOR_BPS : HARD_FACTOR_BPS)) / BPS;
+        for (uint8 r = 0; r < rows; r++) m = nextMultiplier(m, r, false);
+    }
+
+    /// @notice The multiplier after safely clearing `row` (0-based), from `m`. `peeked`: the row was played
+    /// with the scout peek. The 3% edge is applied once, on the first row.
+    function nextMultiplier(uint64 m, uint8 row, bool peeked) public pure returns (uint64) {
+        uint64 f =
+            row < EASY_ROWS ? (peeked ? PEEK_EASY_BPS : FAIR_EASY_BPS) : (peeked ? PEEK_HARD_BPS : FAIR_HARD_BPS);
+        if (row == 0) f = (f * (BPS - EDGE_BPS)) / BPS;
+        return (m * f) / BPS;
     }
 
     // ------------------------------------------------------------------ internals

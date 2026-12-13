@@ -116,7 +116,7 @@ describe("OneWrongStep", function () {
     const g = await game.getGame(id);
     expect(g.row).to.eq(1);
     expect(g.pending).to.eq(false);
-    expect(g.multiplierBps).to.eq(12_933n);
+    expect(g.multiplierBps).to.eq(12_929n); // 0.97 / P(safe), the 3% edge taken on the first row
     expect(g.status).to.eq(1);
   });
 
@@ -221,8 +221,41 @@ describe("OneWrongStep", function () {
   });
 
   it("uses the same multiplier table as the frontend (prototype/rules.js)", async function () {
-    const table = [10000n, 12933n, 16726n, 21631n, 27975n, 54271n, 105285n, 204252n, 396248n, 768721n];
+    const table = [10000n, 12929n, 17233n, 22969n, 30615n, 60473n, 119452n, 235953n, 466077n, 920641n];
     for (let rows = 0; rows <= 9; rows++) expect(await game.multiplierAfter(rows)).to.eq(table[rows]);
+  });
+
+  it("prices every row at fair odds with one constant 3% edge, including a peeked row", async function () {
+    // 1 / P(safe), rounded down. P(safe) = (1 - p) + p^5/5; with the peek, 1 - p^2 + 2p^5/5.
+    const fair = (p: number) => 1 - p + p ** 5 / 5;
+    const peeked = (p: number) => 1 - p * p + (2 * p ** 5) / 5;
+    expect(await game.FAIR_EASY_BPS()).to.eq(BigInt(Math.floor(10_000 / fair(0.25))));
+    expect(await game.FAIR_HARD_BPS()).to.eq(BigInt(Math.floor(10_000 / fair(0.5))));
+    expect(await game.PEEK_EASY_BPS()).to.eq(BigInt(Math.floor(10_000 / peeked(0.25))));
+    expect(await game.PEEK_HARD_BPS()).to.eq(BigInt(Math.floor(10_000 / peeked(0.5))));
+    // Cashing out after k rows returns 97% of the stake on average, for every k (within rounding).
+    let reach = 1;
+    for (let k = 1; k <= 9; k++) {
+      reach *= fair(k <= 4 ? 0.25 : 0.5);
+      const rtp = (Number(await game.multiplierAfter(k)) / 10_000) * reach;
+      expect(rtp).to.be.within(0.969, 0.97);
+    }
+  });
+
+  it("a peek commits the player to that row and pays its (smaller) peek factor", async function () {
+    const id = await start(alice, USDT(10));
+    const b = await board(id);
+    await stepAndResolve(alice, id, safeCol(b[0]));
+    const before = (await game.getGame(id)).multiplierBps;
+    await (await game.connect(alice).peek(id, safeCol(b[1]))).wait();
+    expect((await game.getGame(id)).peekRow).to.eq(1);
+    // "Peek, and cash out if it shows a trap" would be a free option, so cashing out waits for the step.
+    await expect(game.connect(alice).cashOut(id)).to.be.revertedWithCustomError(game, "PeekCommitted");
+    await stepAndResolve(alice, id, safeCol(b[1]));
+    const after = (await game.getGame(id)).multiplierBps;
+    expect(after).to.eq(await game.nextMultiplier(before, 1, true));
+    expect(after).to.eq((before * (await game.PEEK_EASY_BPS())) / 10_000n);
+    await expect(game.connect(alice).cashOut(id)).to.emit(game, "GameEnded");
   });
 
   it("rolls boards with the advertised odds: 25% traps on rows 1-4, 50% after, never a full row", async function () {
@@ -296,6 +329,7 @@ describe("OneWrongStep", function () {
     expect(await fhevm.userDecryptEbool(peekResult, gameAddr, carol)).to.eq(Boolean(b[1] & 1));
     expect(await fhevm.userDecryptEbool(peekResult, gameAddr, alice)).to.eq(Boolean(b[1] & 1));
     await expect(fhevm.userDecryptEbool(peekResult, gameAddr, bob)).to.be.rejected;
+    await stepAndResolve(carol, id, safeCol(b[1])); // a peek commits the player to stepping on that row
 
     await (await game.connect(carol).cashOut(id)).wait();
     const g = await game.getGame(id);

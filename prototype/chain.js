@@ -332,7 +332,7 @@ export async function getGame(id) {
   const g = await game.getGame(id);
   return {
     id, status: STATUS[Number(g.status)], row: Number(g.row), pending: g.pending, pendingCol: Number(g.pendingCol),
-    peekUsed: g.peekUsed, peekCol: Number(g.peekCol), multiplier: Number(g.multiplierBps) / 1e4,
+    peekUsed: g.peekUsed, peekCol: Number(g.peekCol), peekRow: Number(g.peekRow), multiplier: Number(g.multiplierBps) / 1e4,
     stake: g.stake, payout: g.payout, pendingTrap: g.pendingTrap, peekResult: g.peekResult, boardVerified: g.boardVerified,
     session: g.session,
   };
@@ -406,17 +406,13 @@ async function revealPending(id, onStage, wait = !auto, known = null) {
   const { row, handle } = known ?? await gameWhen(id, (g) => g.pending && g.pendingTrap !== ZeroHash)
     .then((g) => ({ row: Number(g.row), handle: g.pendingTrap }));
   onStage('Decrypting tile via Zama KMS…');
-  // Read both possible multipliers while the KMS decrypts, so the result needs no extra round-trip.
-  const mults = Promise.all([game.multiplierAfter(row), game.multiplierAfter(row + 1)]);
-  mults.catch(() => {});
   const res = await publicDecrypt([handle]);
   const trap = Boolean(res.clearValues[handle]);
   const applied = act((c) => c.resolveStep(id, res.abiEncodedClearValues, res.decryptionProof), trap ? 'Recording the trap' : 'Recording the safe step', wait ? onStage : () => {})
     .then((rc) => { const end = eventIn(rc, 'GameEnded'); if (end) payoutHandles.set(String(id), end.payoutHandle); return rc; });
   if (wait) await applied;
   else applied.catch(() => {}); // a failure resurfaces on the next action (StepPending → resolvePending)
-  const multiplier = Number((await mults)[trap ? 0 : 1]) / 1e4;
-  return { trap, game: { multiplier, row: trap ? row : row + 1 } };
+  return { trap, game: { row: trap ? row : row + 1 } }; // the new multiplier is computed locally (rules.js)
 }
 
 /** Finish a step whose result never got applied (after a reload or a failed relay). */
@@ -466,7 +462,9 @@ export async function revealBoard(id, onStage = () => {}) {
 
 /** Record the KMS-verified board onchain (BoardVerified event) so anyone can audit the round. */
 export async function publishBoard(id, proof, onStage = () => {}) {
-  await act((c) => c.publishBoard(id, proof.abiEncodedClearValues, proof.decryptionProof), 'Recording the board onchain', onStage);
+  const rc = await act((c) => c.publishBoard(id, proof.abiEncodedClearValues, proof.decryptionProof), 'Recording the board onchain', onStage);
+  return rc?.hash ?? null; // transaction hash of the BoardVerified record
 }
 
 export const explorer = (addr) => `https://sepolia.etherscan.io/address/${addr}`;
+export const txUrl = (hash) => `https://sepolia.etherscan.io/tx/${hash}#eventlog`;

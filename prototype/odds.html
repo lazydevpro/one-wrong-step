@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One Wrong Step · Odds &amp; house edge</title>
+<meta name="description" content="Exact odds, payouts and house edge of One Wrong Step: fair odds minus a constant 3%, for every strategy.">
+<link rel="stylesheet" href="./node_modules/@fontsource/lilita-one/index.css">
+<link rel="stylesheet" href="./node_modules/@fontsource/fredoka/500.css">
+<link rel="stylesheet" href="./node_modules/@fontsource/fredoka/600.css">
+<link rel="stylesheet" href="./node_modules/@fontsource/fredoka/700.css">
+<style>
+  :root{--navy:#24324d;--ink:#1f3350;--muted:#5b6b86;--line:#dbe4f0;--yellow:#ffd23a;--green:#1f8a4c;--red:#d9472b;--blue:#2b6de8;--card:#fff}
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#bfe0f5 0%,#e8f2fa 320px,#f4f8fc 100%);font-family:"Fredoka",system-ui,sans-serif;font-weight:500;color:var(--ink);line-height:1.5}
+  main{max-width:980px;margin:0 auto;padding:34px 20px 60px}
+  a{color:var(--blue);font-weight:600}
+  h1{font-family:"Lilita One","Fredoka",sans-serif;font-weight:400;font-size:46px;letter-spacing:1px;line-height:1;margin:0 0 6px;color:var(--yellow);
+    -webkit-text-stroke:7px var(--navy);paint-order:stroke fill;text-shadow:0 4px 0 var(--navy)}
+  h2{font-size:24px;margin:0 0 10px;font-weight:700}
+  h3{font-size:18px;margin:18px 0 6px;font-weight:700}
+  .lead{font-size:18px;color:var(--muted);margin:14px 0 26px;max-width:760px}
+  .back{display:inline-block;margin-bottom:18px;font-size:15px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px}
+  .stat{background:var(--card);border-radius:18px;padding:16px 18px;box-shadow:0 4px 0 #d3deec}
+  .stat b{display:block;font-size:32px;line-height:1.1;font-weight:700}
+  .stat span{font-size:14px;color:var(--muted)}
+  .stat.edge b{color:var(--green)} .stat.top b{color:#c68a00}
+  section{background:var(--card);border-radius:22px;padding:22px 24px;margin-bottom:20px;box-shadow:0 5px 0 #d3deec}
+  p{margin:8px 0}
+  .formula{background:#f2f6fb;border-radius:12px;padding:12px 16px;font-size:17px;font-weight:600;margin:12px 0;overflow-x:auto;white-space:nowrap}
+  .formula small{display:block;font-weight:500;color:var(--muted);font-size:14px;white-space:normal}
+  table{width:100%;border-collapse:collapse;font-size:15.5px;margin-top:8px}
+  th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);font-weight:600}
+  th:first-child,td:first-child{text-align:left}
+  tr.hl td{background:#fff8dc}
+  td.good{color:var(--green);font-weight:700}
+  .scroll{overflow-x:auto}
+  .note{font-size:14px;color:var(--muted)}
+  .sim{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+  select,button{font:inherit;font-weight:600;font-size:15px;border-radius:12px;border:2px solid var(--line);padding:8px 12px;background:#fff;color:var(--ink)}
+  button{background:var(--yellow);border-color:#f0b400;box-shadow:0 3px 0 #d79a00;cursor:pointer}
+  button:disabled{opacity:.6;cursor:wait}
+  #simOut{font-size:17px;font-weight:600;min-height:28px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  ul{margin:6px 0;padding-left:20px} li{margin:4px 0}
+  .tag{display:inline-block;font-size:12px;font-weight:700;background:#e3f7e8;color:var(--green);border-radius:999px;padding:2px 10px;vertical-align:middle;margin-left:6px}
+  @media (max-width:760px){ .stats{grid-template-columns:1fr 1fr} .two{grid-template-columns:1fr} h1{font-size:36px} }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">← Back to the game</a>
+  <h1>Odds &amp; house edge</h1>
+  <p class="lead">One Wrong Step pays <b>fair odds minus a flat 3%</b>. Every number below is computed live in your
+    browser from the same rules the contract uses (<code>rules.js</code>, mirrored by the tests). It is exact
+    arithmetic, not an estimate.</p>
+
+  <div class="stats">
+    <div class="stat edge"><b id="sEdge">3.00%</b><span>house edge on every cash-out row</span></div>
+    <div class="stat"><b id="sBest">–</b><span>best possible player return, over <i>all</i> strategies</span></div>
+    <div class="stat top"><b id="sTop">–</b><span>top prize (all 9 rows, no peek)</span></div>
+    <div class="stat"><b id="sWin">–</b><span>chance to clear all 9 rows</span></div>
+  </div>
+
+  <section>
+    <h2>1 · How payouts are set</h2>
+    <p>Each row's tiles are traps with probability <b>p</b>: ¼ on rows 1–4 and ½ on rows 5–9. They are rolled
+      onchain from encrypted random bytes (<code>FHE.randEuint8</code>). If all five tiles come up as traps, the
+      contract clears one at random, so a safe tile always exists. That makes the chance that your tile is safe:</p>
+    <div class="formula">P(safe) = (1 − p) + p⁵ ⁄ 5 <small>(1 − p) is the plain chance; p⁵ ⁄ 5 is the all-trap row
+      where your tile happens to be the one cleared.</small></div>
+    <p>After clearing <b>k</b> rows, the multiplier is the fair payout for that risk, minus 3% taken once:</p>
+    <div class="formula">multiplier(k) = 0.97 ⁄ P(reach row k) = 0.97 × ∏ 1 ⁄ P(safe on row r)</div>
+    <p>So for <b>any</b> row you cash out at, your average return is multiplier × chance = <b>0.97 × stake</b>.
+      The house keeps 3%, no matter how far you go.</p>
+    <div class="scroll"><table id="rowTable"></table></div>
+    <p class="note">Factors are stored in basis points and rounded <i>down</i>, so rounding only ever favours the
+      house, by less than 0.01% per row.</p>
+  </section>
+
+  <section>
+    <h2>2 · Cash-out table</h2>
+    <p>Your chance of getting that far and what it pays. Example stake: <select id="stakeSel">
+      <option>1</option><option selected>10</option><option>100</option><option>1000</option></select> cUSDT.</p>
+    <div class="scroll"><table id="cashTable"></table></div>
+  </section>
+
+  <section>
+    <h2>3 · The scout peek can't beat the house</h2>
+    <p>The peek privately checks one tile before you step. With it you can step on the peeked tile if it's safe,
+      or on another one if it's a trap, which makes that row much safer:</p>
+    <div class="formula">P(safe with peek) = P(peeked tile safe) + P(peeked tile trap and the other safe) = 1 − p² + 2p⁵ ⁄ 5</div>
+    <p>A free peek would be worth more than the 3% edge (on a ½-trap row it raises your chance from 51% to 76%). So
+      the peek is <b>priced</b>: the row you peek on pays its own fair factor 0.97 ⁄ P(safe with peek) instead.
+      And it <b>commits</b> you to that row, so you can't cash out until you've stepped. Otherwise "peek, and quit if
+      it shows a trap" would be a free option.</p>
+    <div class="scroll"><table id="peekTable"></table></div>
+    <h3>Proof against every strategy <span class="tag">exact</span></h3>
+    <p>We solved the game exactly (dynamic programming over every decision: when to cash out, which tile to pick,
+      whether and where to peek). It uses the exact board distribution, including the tiny bias of the cleared tile
+      (52 ⁄ 256 vs 51 ⁄ 256, from a random byte mod 5). The best any player can do:</p>
+    <div class="formula" id="bestLine">–</div>
+  </section>
+
+  <section>
+    <h2>4 · Try it: simulate rounds</h2>
+    <p>Random boards with the contract's exact odds, played with the strategy you choose.</p>
+    <div class="sim">
+      Cash out after <select id="simRows"></select> rows,
+      <select id="simPeek"><option value="-1">no peek</option><option value="last" selected>peek on the last row</option><option value="0">peek on row 1</option></select>
+      <button id="simGo">Simulate 500,000 rounds</button>
+    </div>
+    <div id="simOut">&nbsp;</div>
+    <p class="note">With half a million rounds, expect the result within about ±0.5% of 97% for short runs, and
+      more spread for deep runs (big prizes are rare, so luck matters more).</p>
+  </section>
+
+  <section class="two">
+    <div>
+      <h2>5 · Is 3% a sensible business?</h2>
+      <p>Yes. It sits with the most player-friendly games in a casino:</p>
+      <table>
+        <tr><th>Game</th><th>House edge (typical)</th></tr>
+        <tr><td>Blackjack (good play)</td><td>0.5–1%</td></tr>
+        <tr><td>Baccarat (banker)</td><td>≈ 1.1%</td></tr>
+        <tr><td>Crypto "originals" (Mines, Dice, Crash)</td><td>≈ 1–4%</td></tr>
+        <tr><td>European roulette</td><td>2.7%</td></tr>
+        <tr class="hl"><td><b>One Wrong Step</b></td><td><b>3%</b></td></tr>
+        <tr><td>American roulette</td><td>5.3%</td></tr>
+        <tr><td>Online slots</td><td>2–15%</td></tr>
+        <tr><td>Keno / lotteries</td><td>25–50%</td></tr>
+      </table>
+      <p class="note">Typical published figures, rounded.</p>
+    </div>
+    <div>
+      <h2>Why it holds up</h2>
+      <ul>
+        <li><b>Guaranteed, not hoped for:</b> 3% against every strategy, proven above. A free power-up that let
+          players beat the house would sink a real casino; this one is priced.</li>
+        <li><b>Pure margin:</b> players pay their own gas and FHE costs (via the session key), so the house spends
+          nothing per round. Revenue ≈ 3% of volume: $1M wagered ≈ $30k expected.</li>
+        <li><b>Bounded risk:</b> the contract caps the stake (<span id="maxStake">1,000</span> cUSDT), so the largest
+          single payout is <b id="maxPay">–</b> cUSDT, against a 1,000,000 cUSDT bankroll.</li>
+        <li><b>Worth the edge:</b> nobody, the house included, can see or change the board, and every round is
+          auditable onchain afterwards. Most crypto casinos only offer commit-reveal, where the house picks the
+          layout.</li>
+        <li><b>Published and fixed:</b> the edge is a contract constant (<code>EDGE_BPS = 300</code>) with
+          <a href="https://sourcify.dev/#/lookup/0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6" target="_blank" rel="noopener">verified source</a>.
+          There is no admin setting that can change it.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<script type="module">
+import * as R from './rules.js';
+import * as O from './odds.js';
+
+const $ = (id) => document.getElementById(id);
+const pct = (x, d = 2) => `${(x * 100).toFixed(d)}%`;
+const x = (m) => `${m.toFixed(2)}×`;
+const money = (v) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const MAX_STAKE = 1000;
+
+const top = R.multiplierAfter(R.ROWS);
+const best = O.bestPossibleReturn();
+$('sBest').textContent = pct(best);
+$('sTop').textContent = x(top);
+$('sWin').textContent = pct(R.reachChance(R.ROWS));
+$('maxPay').textContent = money(MAX_STAKE * top);
+
+// Rows: odds and factors.
+const factor = (r, peeked) => R.nextMultiplierBps(R.BPS, r, peeked) / R.BPS;
+$('rowTable').innerHTML = `<tr><th>Row</th><th>Trap odds per tile</th><th>P(your tile is safe)</th><th>Multiplier step</th><th>Step × chance</th></tr>` +
+  Array.from({ length: R.ROWS }, (_, r) => `<tr><td>${r + 1}</td><td>${R.trapOdds(r) === 0.25 ? '1 in 4' : '1 in 2'}</td>
+    <td>${pct(R.safeChance(r), 3)}</td><td>×${factor(r, false).toFixed(4)}</td>
+    <td>${(factor(r, false) * R.safeChance(r)).toFixed(4)}${r === 0 ? ' <span class="note">(the 3%)</span>' : ''}</td></tr>`).join('');
+
+// Cash-out table, live with the stake.
+function cashTable() {
+  const s = Number($('stakeSel').value);
+  $('cashTable').innerHTML = `<tr><th>Cash out after</th><th>Multiplier</th><th>Chance to get there</th><th>Pays</th><th>Average return</th></tr>` +
+    O.cashOutTable().map(({ rows, mult, chance, rtp }) => `<tr${rows === R.ROWS ? ' class="hl"' : ''}><td>${rows} row${rows > 1 ? 's' : ''}${rows === R.ROWS ? ' (treasure)' : ''}</td>
+      <td>${x(mult)}</td><td>${pct(chance)}${chance < 0.05 ? ` <span class="note">(1 in ${Math.round(1 / chance)})</span>` : ''}</td>
+      <td>${money(s * mult)} cUSDT</td><td class="good">${pct(rtp)}</td></tr>`).join('');
+}
+$('stakeSel').onchange = cashTable; cashTable();
+
+// Peek: with vs without.
+$('peekTable').innerHTML = `<tr><th>Row type</th><th>P(safe)</th><th>P(safe with peek)</th><th>Normal step</th><th>Peeked step</th></tr>` +
+  [[0, 'Rows 2–4 (1 in 4)'], [4, 'Rows 5–9 (1 in 2)']].map(([r, name]) => {
+    const r2 = r === 0 ? 1 : r; // row 1 also carries the 3% edge; show a plain row
+    return `<tr><td>${name}</td><td>${pct(R.safeChance(r2))}</td><td>${pct(R.peekSafeChance(r2))}</td>
+      <td>×${factor(r2, false).toFixed(4)}</td><td>×${factor(r2, true).toFixed(4)}</td></tr>`;
+  }).join('');
+$('bestLine').innerHTML = `Best possible average return: <span style="color:var(--green)">${pct(best, 3)}</span> with the peek,
+  ${pct(O.bestPossibleReturn({ allowPeek: false }), 3)} without. <small>House edge against a perfect player:
+  ${pct(1 - best, 2)}. Against typical play (any tile): ${pct(1 - O.cashOutTable()[0].rtp, 2)}.</small>`;
+
+// Simulator: same board generator as practice mode; peek rules as the contract enforces them.
+$('simRows').innerHTML = Array.from({ length: R.ROWS }, (_, i) => `<option${i === 4 ? ' selected' : ''}>${i + 1}</option>`).join('');
+$('simGo').onclick = () => {
+  const k = Number($('simRows').value);
+  const pv = $('simPeek').value;
+  const peekRow = pv === 'last' ? k - 1 : Number(pv);
+  const N = 500_000;
+  let paid = 0, wins = 0, done = 0;
+  $('simGo').disabled = true;
+  const rnd = () => Math.floor(Math.random() * R.COLS);
+  const chunk = () => {
+    for (let n = 0; n < 50_000; n++, done++) {
+      const masks = R.makeBoardMasks();
+      let m = R.BPS, ok = true;
+      for (let r = 0; r < k && ok; r++) {
+        let c = rnd();
+        const peeked = r === peekRow;
+        if (peeked && R.isTrap(masks[r], c)) { let d; do d = rnd(); while (d === c); c = d; } // peek showed a trap: step elsewhere
+        ok = !R.isTrap(masks[r], c);
+        if (ok) m = R.nextMultiplierBps(m, r, peeked);
+      }
+      if (ok) { paid += m / R.BPS; wins++; }
+    }
+    $('simOut').innerHTML = `${done.toLocaleString()} rounds · reached row ${k}: ${pct(wins / done)} · average return <span style="color:var(--green)">${pct(paid / done)}</span>`;
+    if (done < N) setTimeout(chunk, 0); else $('simGo').disabled = false;
+  };
+  chunk();
+};
+</script>
+</body>
+</html>

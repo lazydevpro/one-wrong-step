@@ -94,6 +94,12 @@
   #status:empty{display:none}
   #status.wait::before{content:"";flex:none;width:18px;height:18px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#ffd23a;animation:spin .8s linear infinite}
 
+  #cashout small{display:block;font-size:13px;font-weight:600;opacity:.85;letter-spacing:.2px;margin-top:1px}
+  #cashout small:empty{display:none}
+  #mult small{display:block;font-size:13px;font-weight:700;color:#1f8a4c;margin-top:1px;text-align:right}
+  .winUpTo{margin:0;text-align:center;font-weight:600;color:#5b6b86;font-size:15px}
+  .winUpTo b{color:#1f8a4c;font-size:17px}
+  #ovText a{color:#2b6de8;font-weight:700;white-space:nowrap}
   #actions{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);display:flex;gap:14px}
   button{font-family:"Fredoka",sans-serif;font-size:18px;font-weight:700;letter-spacing:.3px;padding:12px 24px;border:3px solid #fff;border-radius:16px;cursor:pointer;
     background:linear-gradient(180deg,#ffe068,#ffbf24);color:#5a3a00;box-shadow:0 5px 0 #c98a00,0 10px 18px rgba(36,50,77,.18);transition:transform .08s}
@@ -128,6 +134,8 @@
   button.big{font-size:22px;padding:14px 20px;border-radius:18px;display:flex;flex-direction:column;align-items:center;gap:2px}
   button.big small{font-size:12.5px;font-weight:600;opacity:.8;letter-spacing:.2px}
   button.link{background:none;border:none;box-shadow:none;color:#5b6b86;font-size:15px;padding:4px;text-decoration:underline;align-self:center}
+  .menuLinks{display:flex;justify-content:center;gap:18px;align-items:center}
+  a.link{color:#5b6b86;font-size:15px;font-weight:600;padding:4px;text-decoration:underline}
   button.ghost{background:#eef3fa;color:var(--pill-text);box-shadow:0 3px 0 #c9d4e4;border-width:2px}
   button.ghost:active{box-shadow:0 1px 0 #c9d4e4}
   #menu button.ghost{font-size:15px;padding:8px 14px;border-radius:12px}
@@ -140,6 +148,7 @@
   .chips{display:flex;gap:8px;justify-content:center}
   .chips button{min-width:64px}
   #menu .hint{margin:0;font-size:12.5px;color:#7a879c;font-weight:500}
+  #menu .hint a{color:#2b6de8;font-weight:700;white-space:nowrap}
   #menuErr{margin:0;color:#c8402c;font-weight:700;font-size:14px}
   #busy{z-index:55}
   #busy .card{background:#fff;border-radius:22px;padding:22px 30px;max-width:420px;display:flex;align-items:center;gap:16px;
@@ -161,7 +170,8 @@
     #hud .display{font-size:30px;-webkit-text-stroke:6px var(--navy);text-shadow:0 3px 0 var(--navy)}
     .tagline{display:none}
     #hud .display{margin-bottom:34px} /* room for the stats row below the title */
-    #stats{top:calc(max(10px, env(safe-area-inset-top)) + 38px);left:12px;right:auto;flex-direction:row;gap:6px}
+    #stats{top:calc(max(10px, env(safe-area-inset-top)) + 38px);left:12px;right:auto;flex-direction:row;align-items:flex-start;gap:6px}
+    #mult small{font-size:11px}
     .pill{font-size:13px;padding:5px 11px}
     #sound{gap:6px}
     #sound button{width:30px;height:30px;box-shadow:0 2px 0 #c9d4e4}
@@ -230,7 +240,7 @@
 <div id="status">TRAPS ARE EVERYWHERE!<br>CAN YOU MAKE IT?</div>
 <div id="trapPill"></div>
 <div id="actions">
-  <button id="cashout" disabled>Cash out</button>
+  <button id="cashout" disabled>Cash out<small id="cashAmt"></small></button>
   <button id="peek" class="blue">Scout peek (1)</button>
 </div>
 <div id="credits">Models: Boxing Gloves &amp; Anvil by Zsky (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC-BY 3.0</a>) · Quaternius, KelecikDev, CreativeTrio (CC0) via <a href="https://poly.pizza" target="_blank" rel="noopener">Poly Pizza</a></div>
@@ -239,9 +249,9 @@
     <div id="menuHome">
       <h2 id="menuTitle">Ready to cross?</h2>
       <p class="sub">Nine rows. Hidden traps. One wrong step and it's over.</p>
-      <button id="practiceGo" class="big">Practice<small>Free · local board</small></button>
-      <button id="connect" class="big blue">Play onchain<small>Sepolia · encrypted stake · one wallet confirmation per round</small></button>
-      <button id="menuHelp" class="link">How to play</button>
+      <button id="practiceGo" class="big">Practice<small>Free · local board · win up to 92.06×</small></button>
+      <button id="connect" class="big blue">Play onchain<small>Sepolia · real encrypted cUSDT stakes &amp; payouts</small></button>
+      <div class="menuLinks"><button id="menuHelp" class="link">How to play</button><a class="link" href="odds.html" target="_blank" rel="noopener">Odds &amp; house edge ↗</a></div>
     </div>
     <div id="menuChain" hidden>
       <span id="modeChip" class="live">SEPOLIA · CONFIDENTIAL cUSDT</span>
@@ -249,8 +259,9 @@
       <button id="faucet" class="ghost wide">+100 test cUSDT</button>
       <div class="stakeRow"><label for="stake">Stake</label><input id="stake" type="number" min="1" max="1000" step="1" value="10"><span>cUSDT</span></div>
       <div class="chips"><button class="ghost" data-stake="1">1</button><button class="ghost" data-stake="10">10</button><button class="ghost" data-stake="100">100</button></div>
+      <p id="winUpTo" class="winUpTo"></p>
       <button id="startBtn" class="big">Start round</button>
-      <p class="hint">Board, stake &amp; payout stay encrypted onchain (Zama FHEVM). You confirm once; the moves play automatically.</p>
+      <p class="hint">Board, stake &amp; payout stay encrypted onchain (Zama FHEVM). You confirm once; the moves play automatically. <a id="contractLink" target="_blank" rel="noopener">See the game contract on Etherscan ↗</a></p>
       <button id="practiceBtn" class="link">← Back</button>
     </div>
     <p id="menuErr" hidden></p>
@@ -281,9 +292,9 @@
     <ul>
       <li><b>Hop one row at a time.</b> Pick any of the 5 tiles in the next row.</li>
       <li><b>Some tiles hide traps:</b> about 1 in 4 on rows 1–4, 1 in 2 after that. One wrong step and it's over.</li>
-      <li><b>Every safe tile grows your multiplier:</b> ×1.29 on rows 1–4, ×1.94 on rows 5–9.</li>
+      <li><b>Every safe tile grows your multiplier</b> at fair odds minus a flat 3%: ×1.29 for row 1, ×1.33 per row up to row 4, ×1.98 per row after that, up to <b>92×</b>.</li>
       <li><b>Cash out any time</b>, or cross all 9 rows to grab the treasure.</li>
-      <li><b>One scout peek per round</b> secretly checks a tile before you step on it.</li>
+      <li><b>One scout peek per round</b> secretly checks a tile before you step. A peeked row is much safer, so it pays less (×1.07 / ×1.31) and you must step on it before cashing out. <a href="odds.html" target="_blank" rel="noopener">Odds &amp; math ↗</a></li>
     </ul>
     <h3>What's confidential <span>Zama FHEVM</span></h3>
     <ul>

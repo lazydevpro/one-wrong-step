@@ -60,11 +60,12 @@ task(
     const staked = await fhevm.userDecryptEuint(FhevmType.euint64, (await game.getGame(id)).stake, d.address, session);
     log("session key sees stake", ethers.formatUnits(staked, 6));
 
-    // 3. Everything below is signed by the session key: scout peek, step on tile 2, relay the KMS result.
+    // 3. Everything below is signed by the session key: scout peek, step (tile 2, or 3 if 2 is a trap), relay.
     await (await asSession.peek(id, 2)).wait();
     const peeked = await fhevm.userDecryptEbool((await game.getGame(id)).peekResult, d.address, session);
     log("scout peek on tile 2:", peeked ? "TRAP" : "SAFE");
-    await (await asSession.step(id, 2)).wait();
+    // The peek commits the round to this row (no cash-out until it is stepped): avoid a peeked trap.
+    await (await asSession.step(id, peeked ? 3 : 2)).wait();
     const { pendingTrap } = await game.getGame(id);
     const res = await fhevm.publicDecrypt([pendingTrap]);
     await (await asSession.resolveStep(id, res.abiEncodedClearValues, res.decryptionProof)).wait();

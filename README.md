@@ -14,12 +14,13 @@ Built for the Zama Developer Program, Season 5: Confidential Gaming.
 | **Play**               | **<https://one-wrong-step.vercel.app>** (Practice needs nothing; onchain needs a Sepolia wallet)                                                                                                                                              |
 | **Demo video (3 min)** | VIDEO_LINK                                                                                                                                                                                                                                    |
 | **X thread**           | X_THREAD_LINK                                                                                                                                                                                                                                 |
-| **Game contract**      | [`0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208`](https://sepolia.etherscan.io/address/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) on Sepolia · [verified source](https://repo.sourcify.dev/11155111/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) |
+| **Odds & house edge**  | **<https://one-wrong-step.vercel.app/odds.html>**: exact odds, payouts and the proof that no strategy beats the 3% edge                                                                                                                       |
+| **Game contract**      | [`0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6`](https://sepolia.etherscan.io/address/0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6) on Sepolia · [verified source](https://repo.sourcify.dev/11155111/0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6) |
 
 ![Gameplay: the hero mid-bridge, glowing tiles are the next row's choices](docs/media/gameplay.png)
 
 Cross a 9-row bridge one tile at a time. Every row hides traps: anvils, buzz saws, bombs, a pendulum axe and
-eight more. Each safe tile grows your multiplier, up to **76.87×** for clearing all nine rows. Cash out
+eight more. Each safe tile grows your multiplier at fair odds minus a flat 3%, up to **92.06×** for clearing all nine rows. Cash out
 whenever you like, or risk it for more. One wrong step and your stake is gone.
 
 The trap layout is **generated and stored encrypted onchain** with Zama FHEVM. The contract checks each step
@@ -53,7 +54,7 @@ run fairly on a transparent chain. Every standard approach breaks:
 
 | Where the trap layout lives                 | What goes wrong                                                                                                                                                                   |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Plain contract storage**                  | Anyone reads the storage slot (or simulates the call) and walks the safe path. Every player wins 76.87×; the bankroll is drained in one block.                                    |
+| **Plain contract storage**                  | Anyone reads the storage slot (or simulates the call) and walks the safe path. Every player wins 92×; the bankroll is drained in one block.                                    |
 | **On the house's server**                   | You trust the house completely. It sees your choice and can "find" a trap under it, and you can never prove otherwise.                                                            |
 | **Commit-reveal by the house**              | The house still picks the layout, so it can choose a nasty one or pre-play it. It must stay online to reveal, and it can simply not reveal rounds it is losing.                   |
 | **`block.prevrandao` / blockhash**          | The value is public the moment it exists, so the board is readable before you move. Validators can also bias it.                                                                  |
@@ -169,18 +170,17 @@ cleared on use, and a test replays a proof to confirm the revert.
    - Every `StepResolved` result onchain matches that board.
    - The `BoardVerified` record, if there is one, matches it too.
 
-   **All 12 rounds played on the live contract so far pass.** Sample output:
+   **Every Sepolia round audited so far passes** (the 12 rounds on the first contract version, and the rounds on
+   the current one). Sample output from the current contract, a round that used the scout peek:
 
    ```text
-   Game 12 · player 0xf565…5bF8 · Lost · multiplier 1.6726x
-   ✓ board committed in block 12321596, before the first step
-   ✓ row 1, tile 3: safe onchain
-   ✓ row 2, tile 3: safe onchain
-   ✓ row 3, tile 3: TRAP onchain
+   Game 1 · player 0xE37F…83F4 · CashedOut · multiplier 1.0342x
+   ✓ board committed in block 12331253, before the first step
+   ✓ row 1, tile 4: safe onchain
+   ✓ BoardVerified record matches the KMS decryption
    Board (X = trap, o = your safe step, ! = the trap you hit):
-      row 1: . . o . .
-      row 2: . . o . .
-      row 3: . X ! . X
+      row 1: . X X o X
+      row 2: . . . . .
       ...
    FAIR: every result matches the board fixed at the start.
    ```
@@ -188,14 +188,26 @@ cleared on use, and a test replays a proof to confirm the revert.
 3. **By hand:** read `boardHandles(id)` and decrypt it with Zama's relayer SDK (`publicDecrypt`), then compare
    with the `StepResolved` events.
 
-**Transparent odds.** The multiplier grows by `0.97 / P(safe)` per row: ×1.2933 on rows 1–4 and ×1.94 on rows
-5–9. That is a constant 3 % house edge per row (97 % return per decision), and it is published in the game's
-How-to-play panel. Full table (basis points, identical in the contract and the frontend, and tested on both
-sides):
+**Transparent odds: a constant 3% house edge, for every strategy.** Payouts are fair odds minus 3%, taken
+once: after `k` safe rows the multiplier is `0.97 / P(reaching row k)`. Cashing out at any row therefore returns
+97% of the stake on average. Each row's factor is `1 / P(safe)`, where `P(safe) = (1 − p) + p⁵/5` (an all-trap
+row gets one tile cleared): ×1.3329 on rows 1–4 (×1.2929 on row 1, which carries the edge) and ×1.9753 on rows
+5–9.
 
-| Rows cleared | 1     | 2     | 3     | 4     | 5     | 6      | 7      | 8      | 9          |
-| ------------ | ----- | ----- | ----- | ----- | ----- | ------ | ------ | ------ | ---------- |
-| Multiplier   | 1.29× | 1.67× | 2.16× | 2.80× | 5.43× | 10.53× | 20.43× | 39.62× | **76.87×** |
+| Rows cleared          | 1      | 2      | 3      | 4      | 5      | 6      | 7      | 8      | 9          |
+| --------------------- | ------ | ------ | ------ | ------ | ------ | ------ | ------ | ------ | ---------- |
+| Multiplier            | 1.29×  | 1.72×  | 2.30×  | 3.06×  | 6.05×  | 11.95× | 23.60× | 46.61× | **92.06×** |
+| Chance to get there   | 75.0%  | 56.3%  | 42.2%  | 31.7%  | 16.0%  | 8.1%   | 4.1%   | 2.1%   | 1.05%      |
+| Average return        | 97.0%  | 97.0%  | 97.0%  | 97.0%  | 97.0%  | 97.0%  | 97.0%  | 97.0%  | 97.0%      |
+
+**The scout peek is priced, so it can't beat the house.** A peeked row is much safer (`1 − p² + 2p⁵/5`: 76% instead
+of 51% on rows 5–9), so it pays its own fair factor instead (×1.0662 / ×1.3114), and the player must step on that
+row before cashing out. Otherwise "peek, then quit on a trap" would be a free option. An exact solve over every
+strategy (when to cash out, which tiles, whether and where to peek, including the 52/256 vs 51/256 bias of the
+cleared tile) gives a **best possible return of 97.06%**. The full math, a live simulator and a comparison with
+casino games (3% sits next to European roulette's 2.7%) are on the
+[odds page](https://one-wrong-step.vercel.app/odds.html). Basis-point factors are rounded down, identical in the
+contract and the frontend, and tested on both sides.
 
 ## 5. Gameplay and UX
 
@@ -215,8 +227,10 @@ sides):
 - **Risk decisions every row.**
   - Cash out any time.
   - One private _scout peek_ per round shows whether a tile of the next row is safe, and only you learn the
-    answer.
-  - Rows 5–9 double the trap odds and pay ×1.94 per row instead of ×1.29.
+    answer. It makes that row safer, so the row pays less and commits you to stepping.
+  - Rows 5–9 double the trap odds and pay ×1.98 per row instead of ×1.33.
+  - The menu shows what a full clear wins for your stake; the HUD shows what the next safe tile pays; the
+    cash-out button shows its live value.
 - **Shareable moments.**
   - The result screen is a 1200×675 card grabbed from the exact frame of your fate, with a camera-flash effect.
   - It shares to X or the system share sheet.
@@ -225,7 +239,7 @@ sides):
 
   | Death card                                                          | Win card                                                           |
   | ------------------------------------------------------------------- | ------------------------------------------------------------------ |
-  | ![Death card: SAWED IN HALF, row 5 of 9](docs/media/card-death.png) | ![Win card: TREASURE, all 9 rows, 76.87×](docs/media/card-win.png) |
+  | ![Death card: SAWED IN HALF, row 5 of 9](docs/media/card-death.png) | ![Win card: TREASURE, all 9 rows](docs/media/card-win.png) |
 
 - **Sound.** Synthesized SFX for every trap plus an adaptive music loop that builds as you go deeper. Both are
   generated live with Web Audio, so there are no audio files. Music and SFX toggles are remembered.
@@ -241,7 +255,7 @@ sides):
 
 | Contract                             | Address                                                                                                                         | Source                                                                                                 |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| OneWrongStep                         | [`0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208`](https://sepolia.etherscan.io/address/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) | [Sourcify, exact match](https://repo.sourcify.dev/11155111/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) |
+| OneWrongStep                         | [`0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6`](https://sepolia.etherscan.io/address/0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6) | [Sourcify, exact match](https://repo.sourcify.dev/11155111/0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6) |
 | Faucet (mint + wrap in one tx)       | [`0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF`](https://sepolia.etherscan.io/address/0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF) | [Sourcify, exact match](https://repo.sourcify.dev/11155111/0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF) |
 | cUSDT: Zama's `cUSDTMock` (ERC-7984) | `0x4E7B06D78965594eB5EF5414c357ca21E1554491`                                                                                    | Zama                                                                                                   |
 | USDT mock (underlying)               | `0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0`                                                                                    | Zama                                                                                                   |
@@ -252,7 +266,9 @@ cUSDT, and stakes are capped at 1,000 cUSDT.
 
 **End to end, for real.** Full rounds have been played on this contract from the browser with MetaMask and
 with the scripted `ows:smoke` task. They covered start → steps → peek → cash out → verify → record board, and
-deaths. So far there have been 12 rounds: 3 cash-outs and 9 deaths, all passing the `ows:verify` audit. The
+deaths. The first contract version (`0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208`, 3% edge per row, free peek)
+played 12 rounds: 3 cash-outs and 9 deaths, all passing `ows:verify`. The current version (constant 3% edge,
+priced peek) passed the same smoke round with a peek and its audit. The
 automatic payout for clearing all nine rows has the same code path as cash-out and is covered by the contract
 tests; a win can't be staged on Sepolia, because nobody can see the board.
 
@@ -271,10 +287,10 @@ Gas measured on Sepolia (FHE operations cost more there than on the local mock):
 
 ```
 chain/                       Hardhat + FHEVM
-  contracts/OneWrongStep.sol   the game (one contract, 326 lines, NatSpec-documented)
+  contracts/OneWrongStep.sol   the game (one contract, 352 lines, NatSpec-documented)
   contracts/Faucet.sol         test-token faucet: mint mock USDT + wrap to cUSDT in one tx
   contracts/mocks/             local stand-ins for Zama's Sepolia USDT / cUSDT (tests only)
-  test/OneWrongStep.ts         18 tests on the FHEVM mock (HCU limits enforced)
+  test/OneWrongStep.ts         20 tests on the FHEVM mock (HCU limits enforced)
   tasks/OneWrongStep.ts        ows:smoke (real round on Sepolia), ows:verify (fairness audit)
   deploy/deploy.ts             deploys game + faucet, seeds bankroll, writes prototype/chain-config.js
   deployments/sepolia/         deployment records + exact solc input (used for Sourcify verification)
@@ -282,6 +298,7 @@ prototype/                   the game client: plain ES modules, no bundler
   index.html                   UI shell: menu, HUD, result screen, How-to-play
   main.js                      three.js scene, game loop, animations, UI flow
   rules.js                     pure game rules shared with the contract (odds, multiplier, verify check)
+  odds.js + odds.html          exact odds, house-edge proof (solves every strategy) and simulator page
   chain.js                     ethers + Zama relayer SDK: encrypt, decrypt, session key, tx pipelining
   audio.js                     synthesized SFX + adaptive music (Web Audio)
   assets.js, weapons.js, look.js   procedural models, trap props, renderer/lighting
@@ -299,11 +316,11 @@ docs/media/                  screenshots used in this README
 | `step(id, col)`                                                                          | player or session | FHE trap check on the next row; exposes only that bit.                                                                                       |
 | `resolveStep(id, cleartexts, kmsProof)`                                                  | anyone            | Verifies the KMS signature, then advances, ends the round, or pays out on row 9.                                                             |
 | `cashOut(id)`                                                                            | player or session | Encrypted payout `stake × multiplierBps / 10000`, always to the player.                                                                      |
-| `peek(id, col)`                                                                          | player or session | Once per round; the result is decryptable by the player (and session) only.                                                                  |
+| `peek(id, col)`                                                                          | player or session | Once per round; the result is decryptable by the player (and session) only. That row pays the peek factor and must be stepped.               |
 | `forfeit(id)`                                                                            | player or session | Gives up an active round.                                                                                                                    |
 | `publishBoard(id, cleartexts, kmsProof)`                                                 | anyone            | After the round, records the KMS-verified board (`BoardVerified`).                                                                           |
 | `withdraw`, `setMaxStake`                                                                | owner             | Bankroll and stake cap. No access to the board.                                                                                              |
-| `getGame`, `boardHandles`, `revealedBoard`, `multiplierAfter`, `activeGame`, `gameCount` | view              |                                                                                                                                              |
+| `getGame`, `boardHandles`, `revealedBoard`, `multiplierAfter`, `nextMultiplier`, …        | view              |                                                                                                                                              |
 
 **Frontend chain layer** (`prototype/chain.js`):
 
@@ -329,10 +346,10 @@ side and phone views.
 
 ```bash
 cd chain && npm install
-npm test               # 18 tests on the FHEVM mock
+npm test               # 20 tests on the FHEVM mock
 npm run coverage       # solidity-coverage
 npm run lint           # solhint + eslint + prettier
-npx hardhat --network sepolia ows:verify --game 12   # audit any finished Sepolia round (read-only)
+npx hardhat --network sepolia ows:verify --game 1    # audit any finished Sepolia round (read-only)
 ```
 
 **Deploy your own** (Sepolia). Keys are stored by Hardhat's `vars`, never in the repo:
@@ -352,19 +369,20 @@ npm run verify:sourcify -- <address> OneWrongStep
 
 |                                   |                                                                                                        |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Contract tests**                | 18 Hardhat tests on the FHEVM mock with HCU limits enforced (`chain/test/OneWrongStep.ts`)             |
+| **Contract tests**                | 20 Hardhat tests on the FHEVM mock with HCU limits enforced (`chain/test/OneWrongStep.ts`)             |
 | **Coverage** (`OneWrongStep.sol`) | **100 %** statements · **100 %** functions · **100 %** lines · **98 %** branches (`Faucet.sol`: 100 %) |
-| **Frontend tests**                | 9 unit tests for the shared rules (`prototype/test/rules.test.mjs`)                                    |
+| **Frontend tests**                | 12 unit tests for the shared rules and the exact house-edge solve (`prototype/test/rules.test.mjs`)    |
 | **Lint**                          | solhint (0 warnings), ESLint, Prettier, `tsc --noEmit`: all clean                                      |
 | **CI**                            | GitHub Actions runs lint + contract tests + frontend tests on every push                               |
-| **Live audit**                    | `ows:verify` passes on all 12 rounds played on the Sepolia contract so far (3 cash-outs, 9 deaths)     |
+| **Live audit**                    | `ows:verify` passes on every Sepolia round audited (12 on v1, plus the current contract's rounds)      |
 
 What the contract tests cover:
 
 - **Confidentiality.** The board is unreadable by the player, the owner and the public during a round; a step
   reveals only its own bit; peek results are visible to the player only.
 - **Fairness.** The board is published and verified after a round. Replayed KMS proofs are rejected. Odds are
-  statistically checked over 12 generated boards. The multiplier table equals the frontend's.
+  statistically checked over 12 generated boards. The multiplier table equals the frontend's, every cash-out
+  row returns 97%, and a peeked row pays its peek factor and blocks cash-out until stepped.
 - **Money flows.**
   - Encrypted stake, with the cap enforced.
   - Cash-out of `stake × multiplier`, and automatic payout after row 9.
@@ -396,7 +414,7 @@ These are deliberate choices, stated so they can be judged:
   - The owner can withdraw it, which is the normal custody of a house bankroll.
   - The owner cannot read or change any board, or alter a round in progress.
   - ERC-7984 transfers move 0 on insufficient balance, so the bankroll must stay funded. It was seeded with
-    1,000,000 cUSDT against a 1,000 cUSDT stake cap (a full clear pays at most 76,872).
+    1,000,000 cUSDT against a 1,000 cUSDT stake cap (a full clear pays at most 92,064).
 - **Stake cap (`maxStake`, 1,000 cUSDT)** keeps `stake × multiplier` inside `uint64`.
 - **The trap animation is cosmetic.** Whether a tile is a trap is decided onchain; which of the 12 animations
   plays is chosen by the client.

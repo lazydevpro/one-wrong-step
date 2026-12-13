@@ -280,7 +280,7 @@ function grabFrame() {
 let board, state;
 const $ = (id) => document.getElementById(id);
 const ui = {
-  row: $('row'), mult: $('mult'), status: $('status'), cashout: $('cashout'), peek: $('peek'), trapPill: $('trapPill'),
+  row: $('row'), mult: $('mult'), status: $('status'), cashout: $('cashout'), cashAmt: $('cashAmt'), peek: $('peek'), trapPill: $('trapPill'),
   overlay: $('overlay'), ovText: $('ovText'), verify: $('verify'), retry: $('retry'),
 };
 
@@ -310,7 +310,7 @@ const errText = (e) => {
 
 function reset() {
   board = makeBoard();
-  state = { row: -1, col: 2, alive: true, busy: false, done: false, mult: 1, peeks: 1, peeking: false, started: MODE === 'practice' && !menuOpen, path: [], pendingTile: null };
+  state = { row: -1, col: 2, alive: true, busy: false, done: false, mult: 1, multBps: R.BPS, peekRow: -1, peeks: 1, peeking: false, started: MODE === 'practice' && !menuOpen, path: [], pendingTile: null, stake: null };
   tweens.length = 0; // stale death/win sequences never resume
   hemi.intensity = BASE_HEMI;
   renderer.toneMappingExposure = BASE_EXPOSURE; sun.intensity = BASE_SUN;
@@ -395,12 +395,22 @@ async function riseTiles() {
   st.intro = false;
 }
 
+const fmtAmount = (v) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function updateHud(msg) {
   ui.row.innerHTML = `Row <b>${Math.max(0, state.row + 1)}</b> / ${ROWS}`;
-  ui.mult.innerHTML = `Multiplier <b>${state.mult.toFixed(2)}x</b>`;
+  // Rewards in plain numbers: what the next safe tile pays and what cashing out pays right now (in cUSDT onchain,
+  // where the stake is known; as a multiplier in practice).
+  const amount = (m) => (MODE === 'chain' && state.stake ? `${fmtAmount(state.stake * m)} cUSDT` : `${m.toFixed(2)}x`);
+  const nextRow = state.row + 1;
+  const nextMult = nextRow < ROWS ? R.nextMultiplierBps(state.multBps, nextRow, state.peekRow === nextRow) / R.BPS : null;
+  const peekLock = state.peekRow === nextRow; // a peek commits you to stepping on that row
+  const showNext = nextMult && state.started && state.alive && !state.done;
+  const nextText = MODE === 'chain' && state.stake ? `${nextMult?.toFixed(2)}x · ${amount(nextMult ?? 1)}` : `${nextMult?.toFixed(2)}x`;
+  ui.mult.innerHTML = `Multiplier <b>${state.mult.toFixed(2)}x</b>${showNext ? `<small>Next safe tile → ${nextText}</small>` : ''}`;
+  ui.cashAmt.textContent = state.row >= 0 && state.alive && !state.done ? amount(state.mult) : '';
   const off = state.busy || !state.alive || state.done || !state.started || !!state.pendingTile;
   // Onchain, clearing row 9 already paid out automatically, so there is nothing left to cash out.
-  ui.cashout.disabled = off || state.row < 0 || (MODE === 'chain' && state.row === ROWS - 1);
+  ui.cashout.disabled = off || state.row < 0 || peekLock || (MODE === 'chain' && state.row === ROWS - 1);
   ui.peek.disabled = off || state.peeks < 1 || state.row >= ROWS - 1;
   ui.peek.textContent = state.peeking ? 'Cancel peek' : `Scout peek (${state.peeks})`;
   if (msg) {
@@ -511,7 +521,6 @@ async function stepTo(target) {
     try {
       const res = await suspense(t, result);
       trap = res.trap ? randomTrap() : null; // which trap animation is cosmetic; trap vs safe is onchain
-      if (!res.trap) state.mult = res.game.multiplier;
     } catch (e) {
       state.busy = false;
       if (retrying || e.stepSent) { // the step is onchain; only its result is missing — stay on the tile
@@ -526,7 +535,10 @@ async function stepTo(target) {
   } else {
     await suspense(t, 0.75);
     trap = board.traps[t.r][t.c];
-    if (!trap) state.mult = R.multiplierAfter(t.r + 1); // integer bps math, identical to the contract
+  }
+  if (!trap) { // integer bps math, identical to the contract's nextMultiplier()
+    state.multBps = R.nextMultiplierBps(state.multBps, t.r, state.peekRow === t.r);
+    state.mult = state.multBps / R.BPS;
   }
   state.path.push({ r: t.r, c: t.c, trap: !!trap });
   if (trap) return die(trap, t);
@@ -1463,13 +1475,22 @@ function showOverlay(text = '') { // onchain payouts get one short line; everyth
 }
 
 const setVerify = (txt) => { ui.verify.querySelector('span').textContent = txt; }; // keeps the shield icon
+// The board is recorded onchain (BoardVerified): link the transaction so anyone can check it on the explorer.
+function recorded(hash) {
+  setVerify('Recorded onchain ✓');
+  if (!hash) return;
+  const a = document.createElement('a');
+  a.href = chainApi.txUrl(hash); a.target = '_blank'; a.rel = 'noopener';
+  a.textContent = 'View the onchain record ↗';
+  ui.ovText.append(' ', a);
+}
 // Post-round fairness check: reveal the whole board. Onchain this is a KMS public decryption of the
 // 9 encrypted rows that were committed in startGame — before the first step.
 let revealProof = null;
 async function revealBoard() {
   if (MODE === 'chain' && revealProof) { // second click: record the verified board onchain
     ui.verify.disabled = true;
-    try { await chainApi.publishBoard(chainGameId, revealProof, stage); setVerify('Recorded onchain ✓'); }
+    try { recorded(await chainApi.publishBoard(chainGameId, revealProof, stage)); }
     catch (e) { ui.verify.disabled = false; ui.ovText.textContent = errText(e); }
     return;
   }
@@ -1496,7 +1517,7 @@ async function revealBoard() {
     : '⚠ Board does not match your steps!';
   if (MODE === 'chain' && chainApi.autoPlay()) { // the session key records it: no wallet prompt
     setVerify('Recording…');
-    try { await chainApi.publishBoard(chainGameId, revealProof, stage); setVerify('Recorded onchain ✓'); }
+    try { recorded(await chainApi.publishBoard(chainGameId, revealProof, stage)); }
     catch (e) { ui.verify.disabled = false; setVerify('Record onchain'); console.error(e); }
   } else if (MODE === 'chain') { ui.verify.disabled = false; setVerify('Record onchain'); }
   else { ui.verify.disabled = true; setVerify('Verified ✓'); }
@@ -1539,9 +1560,10 @@ async function scout(t) {
     state.busy = false;
   } else trap = !!board.traps[t.r][t.c];
   state.peeks -= 1;
+  state.peekRow = t.r;
   S.sfx.peek();
   paint(t, trap ? 'peekTrap' : 'peekSafe');
-  updateHud(trap ? 'SCOUT SAYS: TRAP!<br>AVOID THE RED TILE' : 'SCOUT SAYS:<br>THAT TILE IS SAFE');
+  updateHud(trap ? 'SCOUT SAYS: TRAP!<br>STEP ON ANOTHER TILE' : 'SCOUT SAYS: SAFE!<br>STEP ON IT TO GO ON');
 }
 ui.cashout.onclick = cashOut;
 // Keyboard play: 1-5 step on that tile of the next row (any of them walks onto the finish once the last row is
@@ -1625,13 +1647,23 @@ const guard = (fn, label = 'Working…') => async () => {
 };
 w.practiceGo.onclick = () => { MODE = 'practice'; menuOpen = false; menuError(''); reset(); };
 $('menuHelp').onclick = () => openHelp(true);
-for (const b of document.querySelectorAll('[data-stake]')) b.onclick = () => { w.stake.value = b.dataset.stake; };
+// "Win up to": what a full clear pays for the chosen stake (same integer math as the contract).
+const updateWinUpTo = () => {
+  const v = Number(w.stake.value);
+  $('winUpTo').innerHTML = v > 0
+    ? `Cross all 9 rows to win up to <b>${fmtAmount(v * R.multiplierAfter(ROWS))} cUSDT</b> (${R.multiplierAfter(ROWS).toFixed(2)}×)`
+    : '';
+};
+w.stake.addEventListener('input', updateWinUpTo);
+updateWinUpTo();
+for (const b of document.querySelectorAll('[data-stake]')) b.onclick = () => { w.stake.value = b.dataset.stake; updateWinUpTo(); };
 w.connect.onclick = guard(async () => {
   chainApi ??= await import('./chain.js');
   const addr = await chainApi.connect(stage);
   MODE = 'chain'; menuOpen = false;
   w.addr.textContent = w.chipAddr.textContent = `${addr.slice(0, 6)}…${addr.slice(-4)}`;
   w.addr.href = w.chipAddr.href = chainApi.explorer(addr);
+  $('contractLink').href = chainApi.explorer(chainApi.gameAddress());
   reset();
   if (chainApi.balanceUnlocked()) { balanceShown = true; refreshBalance(); } // decrypt grant from earlier today
   const id = await chainApi.activeGameId();
@@ -1657,6 +1689,7 @@ w.start.onclick = guard(async () => {
   }
   chainGameId = await chainApi.startGame(stakeAmt, stage);
   state.started = true;
+  state.stake = stakeAmt; // the player's own stake: lets the HUD show cash-out amounts in cUSDT
   riseTiles();
   syncWalletUi();
   refreshBalance();
@@ -1670,7 +1703,9 @@ async function resumeGame(id) {
   state.started = true;
   state.row = g.row - 1;
   state.mult = g.multiplier;
+  state.multBps = Math.round(g.multiplier * R.BPS);
   state.peeks = g.peekUsed ? 0 : 1;
+  state.peekRow = g.peekUsed ? g.peekRow : -1;
   const steps = await chainApi.path(id);
   for (const p of steps) if (!p.trap) { paint(tiles[p.row][p.col], 'safe'); state.path.push({ r: p.row, c: p.col, trap: false }); }
   introJob++; state.intro = false; // mid-round: show the board as it is, no rise
