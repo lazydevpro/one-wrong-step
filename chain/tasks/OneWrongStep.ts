@@ -2,22 +2,18 @@ import { FhevmType } from "@fhevm/hardhat-plugin";
 import { task } from "hardhat/config";
 
 // End-to-end round against the deployed game through Zama's real relayer + KMS:
-//   npx hardhat --network sepolia ows:smoke [--stake 1] [--detective]
-// --detective plays OneWrongStepDetective and also decrypts the private clues, then checks them against the board.
+//   npx hardhat --network sepolia ows:smoke [--stake 1]
 task(
   "ows:smoke",
   "Play one real round with a session key: one player tx, then step → resolve → peek → cash out → verify board",
 )
   .addOptionalParam("stake", "stake in cUSDT", "1")
-  .addFlag("detective", "play Detective mode (private FHE clues)")
-  .setAction(async ({ stake, detective }, hre) => {
+  .setAction(async ({ stake }, hre) => {
     const { ethers, deployments, fhevm } = hre;
     await fhevm.initializeCLIApi();
     const [me] = await ethers.getSigners();
-    const name = detective ? "OneWrongStepDetective" : "OneWrongStep";
-    const d = await deployments.get(name);
-    // Both contracts share every function used here; Detective adds the clue fields to getGame.
-    const game = await ethers.getContractAt("OneWrongStepDetective", d.address);
+    const d = await deployments.get("OneWrongStep");
+    const game = await ethers.getContractAt("OneWrongStep", d.address);
     const tokenAddr = await game.token();
     const token = new ethers.Contract(
       tokenAddr,
@@ -61,14 +57,6 @@ task(
       "ETH",
     );
     const asSession = game.connect(session);
-    const clues: { row: number; col: number; n: number }[] = [];
-    const readClue = async () => {
-      const g = await game.getGame(id);
-      const n = Number(await fhevm.userDecryptEuint(FhevmType.euint8, g.hint, d.address, session));
-      clues.push({ row: Number(g.hintRow), col: Number(g.hintCol), n });
-      log(`private clue: ${n} trap(s) in row ${Number(g.hintRow) + 1} around tile ${Number(g.hintCol) + 1}`);
-    };
-    if (detective) await readClue();
     const staked = await fhevm.userDecryptEuint(FhevmType.euint64, (await game.getGame(id)).stake, d.address, session);
     log("session key sees stake", ethers.formatUnits(staked, 6));
 
@@ -82,7 +70,6 @@ task(
     await (await asSession.resolveStep(id, res.abiEncodedClearValues, res.decryptionProof)).wait();
     const g = await game.getGame(id);
     log("step result:", g.status === 1n ? "SAFE" : "TRAP", "multiplier", Number(g.multiplierBps) / 1e4);
-    if (detective && g.status === 1n) await readClue();
 
     // 4. Cash out if still alive (paid to the player, decryptable by the session key).
     if (g.status === 1n) {
@@ -107,31 +94,20 @@ task(
     board.forEach((m, r) =>
       console.log(`   row ${r + 1}: ${[0, 1, 2, 3, 4].map((c) => ((m >> c) & 1 ? "X" : ".")).join(" ")}`),
     );
-    for (const c of clues) {
-      const win = Number(await game.hintWindow(c.col));
-      const truth = [0, 1, 2, 3, 4].filter((k) => board[c.row] & win & (1 << k)).length;
-      log(`${truth === c.n ? "✓" : "✗"} clue for row ${c.row + 1} matches the published board (${truth})`);
-      if (truth !== c.n) process.exitCode = 1;
-    }
   });
 
 // Independent fairness audit of any finished round, read-only (no transaction, no wallet prompt):
-//   npx hardhat --network sepolia ows:verify --game 12 [--detective]
+//   npx hardhat --network sepolia ows:verify --game 12
 // 1. The 9 encrypted row handles emitted in GameStarted (before the first step) are the ones the game used.
 // 2. Zama's KMS publicly decrypts those rows (possible only once the round is over).
 // 3. Every StepResolved result onchain matches the decrypted board, and so does BoardVerified if recorded.
 task("ows:verify", "Audit a finished round: decrypt its committed board and check every step result against it")
   .addOptionalParam("game", "game id (default: the latest game)")
-  .addFlag("detective", "audit a Detective-mode round")
-  .setAction(async ({ game: gameArg, detective }, hre) => {
+  .setAction(async ({ game: gameArg }, hre) => {
     const { ethers, deployments, fhevm } = hre;
     await fhevm.initializeCLIApi();
-    const d = await deployments.get(detective ? "OneWrongStepDetective" : "OneWrongStep");
-    // Same events in both; getGame's struct differs, so decode with the matching ABI.
-    const game = await ethers.getContractAt(
-      (detective ? "OneWrongStepDetective" : "OneWrongStep") as "OneWrongStep",
-      d.address,
-    );
+    const d = await deployments.get("OneWrongStep");
+    const game = await ethers.getContractAt("OneWrongStep", d.address);
     const id = gameArg ? BigInt(gameArg) : await game.gameCount();
     const STATUS = ["None", "Active", "Lost", "CashedOut", "Won"];
     const g = await game.getGame(id);

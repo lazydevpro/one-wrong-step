@@ -59,12 +59,5 @@
 - [ ] Put the video + X links into README (replace VIDEO_LINK / X_THREAD_LINK), push, submit the form (you) #submission
 
 ## Later
-- [~] **Detective mode: private FHE clues** (spec `docs/plans/detective.md`). Before every row the contract counts the traps next to the hero in the next row (cols c-1..c+1) on the encrypted board; only the player + session key can decrypt it. Sibling contract `OneWrongStepDetective.sol` (Classic untouched), calibrated ×1.1222 / ×1.5353 (3 % edge vs a greedy detective, max 13.53×) #contract #design
-  - [x] Contract + 8 mock tests (clue correctness incl. edges and a full win, privacy vs stranger/house/public, post-game audit); ~309k HCU per clue #contracts
-  - [x] `rules.js` hintWindow / hintFor / cluesMatchBoard + Detective multipliers, 5 new unit tests (incl. simulated 3 % edge) #frontend
-  - [x] Frontend: Classic ⇄ Detective menu toggle, clue badge + dashed window outline, Verify also checks clues; practice verified in browser #frontend
-  - [x] Deploy scripts versioned (`chain/deploy/`, root .gitignore narrowed to `/deploy/`), `--tags Detective`, `ows:smoke --detective` / `ows:verify --detective` (dry-run passed on a local node) #contracts
-  - [x] Deployed to Sepolia `0x78F138E2f056FF0c2C89432188393a20e1303e00` (1M cUSDT bankroll), Sourcify exact match; `ows:smoke --detective` real round passed (clues 0 and 2 decrypted privately, matched the board), `ows:verify --detective` FAIR #contracts
-  - [x] Site rebuilt + redeployed: one-wrong-step.vercel.app serves the Detective toggle + contract (COOP/COEP on, /.env 404) #frontend
-  - [ ] Play one onchain Detective round in the browser with MetaMask (you) #frontend
+- [x] ~~Detective mode (FHE-computed clues)~~: dropped on 2026-12-13. Built, tested and briefly live (commit `e738629`, contract `0x78F138E2f056FF0c2C89432188393a20e1303e00` on Sepolia, now unreferenced), then reverted: it added little real strategy (best play is just "pick the least-likely tile") and with fair odds it paid only 13.53x max. If revisited: player-chosen probes, overlapping clues, or a clue budget #design
 - [ ] Race mode (multiplayer on one encrypted board) #stretch
