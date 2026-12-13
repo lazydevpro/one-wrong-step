@@ -142,6 +142,109 @@ track(hero);
 const HERO_H = new THREE.Box3().setFromObject(hero.root).getSize(new THREE.Vector3()).y;
 
 // ---------- tween / effects ----------
+// ---------- Detective clues ----------
+// Detective mode: before each row the player privately learns how many traps sit in the next row next to the hero
+// (columns c-1..c+1, clipped at the edges). Onchain the contract counts them under FHE and only the player can
+// decrypt the number; practice uses rules.hintFor on the local board. Shown as a badge floating over the hero's
+// tile plus an outline around the next-row tiles it counts, coloured by how dangerous that stretch is.
+const CLUE_COLORS = ['#2fbf71', '#f5c02e', '#ff8a3d', '#e5484d']; // share of the window trapped: none … all
+const clueColor = (n, width) => (n === null ? '#8a96aa' : CLUE_COLORS[n === 0 ? 0 : n >= width ? 3 : n / width <= 0.34 ? 1 : 2]);
+const clueCanvas = document.createElement('canvas');
+clueCanvas.width = clueCanvas.height = 256;
+const clueTex = new THREE.CanvasTexture(clueCanvas);
+clueTex.colorSpace = THREE.SRGBColorSpace;
+const clueBadge = new THREE.Sprite(new THREE.SpriteMaterial({ map: clueTex, depthTest: false, depthWrite: false, fog: false }));
+clueBadge.renderOrder = 10;
+clueBadge.scale.setScalar(1.4);
+clueBadge.visible = false;
+const bandCanvas = document.createElement('canvas');
+const bandTex = new THREE.CanvasTexture(bandCanvas);
+bandTex.colorSpace = THREE.SRGBColorSpace;
+const clueBand = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: bandTex, transparent: true, depthWrite: false, fog: false }),
+);
+clueBand.renderOrder = 3;
+clueBand.visible = false;
+scene.add(clueBadge, clueBand);
+let clueJob = 0;
+
+function drawClueBadge(n, color) {
+  const g = clueCanvas.getContext('2d'), W = 256;
+  g.clearRect(0, 0, W, W);
+  g.beginPath(); g.arc(W / 2, W / 2 - 6, 96, 0, Math.PI * 2);
+  g.fillStyle = '#1b2440'; g.fill();
+  g.beginPath(); g.arc(W / 2, W / 2 - 12, 92, 0, Math.PI * 2);
+  g.fillStyle = color; g.fill();
+  g.lineWidth = 10; g.strokeStyle = '#fff'; g.stroke();
+  g.font = '400 128px "Lilita One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 14; g.strokeStyle = 'rgba(27,36,64,.75)'; g.lineJoin = 'round';
+  const txt = n === null ? '?' : String(n);
+  g.strokeText(txt, W / 2, W / 2 - 4); g.fillStyle = '#fff'; g.fillText(txt, W / 2, W / 2 - 4);
+  // Little magnifier: this is a clue, not a result.
+  g.save(); g.translate(W / 2 + 70, W / 2 + 62);
+  g.beginPath(); g.arc(0, 0, 30, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
+  g.lineWidth = 7; g.strokeStyle = '#1b2440';
+  g.beginPath(); g.arc(-3, -3, 12, 0, Math.PI * 2); g.stroke();
+  g.lineCap = 'round'; g.beginPath(); g.moveTo(6, 6); g.lineTo(16, 16); g.stroke();
+  g.restore();
+  clueTex.needsUpdate = true;
+}
+
+function drawClueBand(width, color) {
+  const px = 128, w = Math.round(px * (width * STEP - GAP) / TILE), h = px;
+  bandCanvas.width = w; bandCanvas.height = h;
+  const g = bandCanvas.getContext('2d');
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = color; g.globalAlpha = 0.16;
+  g.beginPath(); g.roundRect(6, 6, w - 12, h - 12, 18); g.fill();
+  g.globalAlpha = 1; g.lineWidth = 9; g.strokeStyle = color; g.setLineDash([22, 12]);
+  g.beginPath(); g.roundRect(8, 8, w - 16, h - 16, 18); g.stroke();
+  bandTex.needsUpdate = true;
+}
+
+/**
+ * Show a clue about `row` centred on column `col` (the hero stands there, or on the start island for row 0).
+ * `n` is the trap count, or a promise of it (onchain decryption); a pending clue shows "?" until it lands.
+ */
+function showClue(row, col, n) {
+  const job = ++clueJob;
+  const lo = Math.max(0, col - 1), hi = Math.min(COLS - 1, col + 1), width = hi - lo + 1;
+  const draw = (v) => {
+    if (job !== clueJob) return;
+    const color = clueColor(v, width);
+    drawClueBadge(v, color);
+    drawClueBand(width, color);
+    clueBand.scale.set(width * STEP - GAP, 1, TILE);
+    clueBand.position.set((colX(lo) + colX(hi)) / 2, 0.03, rowZ(row));
+    const z = row === 0 ? startZ - 0.2 : rowZ(row - 1);
+    clueBadge.position.set(colX(col), HERO_H + 0.75, z);
+    clueBadge.visible = clueBand.visible = true;
+  };
+  if (typeof n?.then !== 'function') { draw(n); return; }
+  draw(null);
+  n.then((v) => {
+    if (job !== clueJob || !state.alive || state.done) return;
+    if (v === null || v === undefined) return hideClue();
+    draw(v.n);
+    state.clues.push({ r: v.row, c: v.col, n: v.n });
+    S.sfx.peek();
+    if (!state.busy) updateHud(clueText(v.n, width));
+  }, () => { if (job === clueJob) { drawClueBadge(null, '#8a96aa'); updateHud('CLUE UNAVAILABLE<br>(DECRYPTION FAILED)'); } });
+}
+const hideClue = () => { clueJob++; clueBadge.visible = clueBand.visible = false; };
+const clueText = (n, width) => (n === 0
+  ? `CLUE: NO TRAPS IN THE ${width}<br>TILES AHEAD OF YOU`
+  : `CLUE: ${n} TRAP${n > 1 ? 'S' : ''} AMONG THE ${width}<br>TILES AHEAD OF YOU`);
+/** Practice: the clue for `row` around `col`, straight from the local board. */
+function practiceClue(row, col) {
+  const n = R.hintFor(board.masks[row], col);
+  state.clues.push({ r: row, c: col, n });
+  showClue(row, col, n);
+  if (row === 0) updateHud(clueText(n, 3)); // opening clue (the hero starts in the middle)
+  return n;
+}
+
 const tweens = [];
 // A tween chained with `await` starts one frame late; `carry` hands it the previous tween's
 // overflow so long sequences don't drift (and feel snappier).
@@ -295,6 +398,9 @@ function makeBoard() {
 
 // ---------- onchain mode (Sepolia) ----------
 let MODE = 'practice';
+// Game rules on top of the mode: 'classic' (pure nerve) or 'detective' (private FHE clues, lower multipliers).
+let GAME = (() => { try { return localStorage.getItem('ows_game') === 'detective' ? 'detective' : 'classic'; } catch { return 'classic'; } })();
+const detective = () => GAME === 'detective';
 let menuOpen = !new URLSearchParams(location.search).has('debug'); // start menu up until a mode is picked
 let chainApi = null; // ./chain.js, loaded lazily so practice mode never depends on web3
 let chainGameId = 0n;
@@ -310,7 +416,8 @@ const errText = (e) => {
 
 function reset() {
   board = makeBoard();
-  state = { row: -1, col: 2, alive: true, busy: false, done: false, mult: 1, peeks: 1, peeking: false, started: MODE === 'practice' && !menuOpen, path: [], pendingTile: null };
+  state = { row: -1, col: 2, alive: true, busy: false, done: false, mult: 1, peeks: 1, peeking: false, started: MODE === 'practice' && !menuOpen, path: [], pendingTile: null, clues: [] };
+  hideClue();
   tweens.length = 0; // stale death/win sequences never resume
   hemi.intensity = BASE_HEMI;
   renderer.toneMappingExposure = BASE_EXPOSURE; sun.intensity = BASE_SUN;
@@ -348,7 +455,7 @@ function reset() {
   revealProof = null;
   syncWalletUi();
   updateHud(state.started ? 'TRAPS ARE EVERYWHERE!<br>CAN YOU MAKE IT?' : 'STAKE CUSDT<br>TO START A ROUND');
-  if (state.started) riseTiles();
+  if (state.started) riseTiles().then(() => { if (MODE === 'practice' && detective() && state.row < 0 && state.alive) practiceClue(0, R.START_COL); });
 }
 
 // ---------- intro: the board rises out of the clouds when a round starts ----------
@@ -356,6 +463,7 @@ const NO_INTRO = new URLSearchParams(location.search).has('debug'); // the debug
 let introJob = 0;
 async function riseTiles() {
   if (NO_INTRO) { for (const t of allTiles) t.root.visible = true; return; }
+  hideClue(); // tiles are moving: the clue comes back once they have landed
   const job = ++introJob, st = state;
   st.intro = true;
   const DEPTH = 7, D = 0.62; // fall depth below the bridge, rise time per tile
@@ -491,6 +599,7 @@ async function suspense(t, promise) {
 
 async function stepTo(target) {
   state.busy = true; updateHud('HOP!');
+  hideClue();
   if (target === finishTarget) {
     await hop(new THREE.Vector3(-1.9, 0, finishZ + 0.5)); // beside the chest, not in front of it
     return win();
@@ -506,10 +615,11 @@ async function stepTo(target) {
   result?.catch(() => {}); // handled below, after the hop
   if (!retrying) await hop(new THREE.Vector3(colX(t.c), 0, rowZ(t.r)));
   updateHud('DECRYPTING TILE…');
-  let trap;
+  let trap, nextClue = null;
   if (result) {
     try {
       const res = await suspense(t, result);
+      nextClue = res.clue ?? null;
       trap = res.trap ? randomTrap() : null; // which trap animation is cosmetic; trap vs safe is onchain
       if (!res.trap) state.mult = res.game.multiplier;
     } catch (e) {
@@ -526,7 +636,7 @@ async function stepTo(target) {
   } else {
     await suspense(t, 0.75);
     trap = board.traps[t.r][t.c];
-    if (!trap) state.mult = R.multiplierAfter(t.r + 1); // integer bps math, identical to the contract
+    if (!trap) state.mult = R.multiplierAfter(t.r + 1, GAME); // integer bps math, identical to the contract
   }
   state.path.push({ r: t.r, c: t.c, trap: !!trap });
   if (trap) return die(trap, t);
@@ -535,7 +645,13 @@ async function stepTo(target) {
   S.music.setLevel(t.r >= 4 ? 2 : 1);
   state.row = t.r; state.col = t.c;
   state.busy = false;
-  updateHud(t.r === ROWS - 1 ? 'LAST ROW CLEARED!<br>GRAB THE TREASURE!' : 'SAFE! KEEP GOING<br>OR CASH OUT');
+  if (t.r === ROWS - 1) return updateHud('LAST ROW CLEARED!<br>GRAB THE TREASURE!');
+  if (detective() && MODE === 'practice') {
+    const width = Math.min(COLS - 1, t.c + 1) - Math.max(0, t.c - 1) + 1;
+    return updateHud(`SAFE! ${clueText(practiceClue(t.r + 1, t.c), width)}`);
+  }
+  if (nextClue) { showClue(t.r + 1, t.c, nextClue); return updateHud('SAFE! DECRYPTING YOUR<br>PRIVATE CLUE…'); }
+  updateHud('SAFE! KEEP GOING<br>OR CASH OUT');
 }
 
 // ---------- traps ----------
@@ -1191,6 +1307,7 @@ let skipDeath = null; // set while a death plays; a tap / click / Enter / Esc ju
 const TAP = matchMedia('(pointer: coarse)').matches ? 'TAP' : 'CLICK';
 async function die(trap, t) {
   state.alive = false;
+  hideClue();
   const round = state;
   paint(t, 'trap');
   deathCam.target.copy(t.home).setY(HERO_H * 0.42);
@@ -1226,6 +1343,7 @@ async function die(trap, t) {
 
 async function win() {
   state.done = true;
+  hideClue();
   targetYaw = 0;
   hero.setMood('happy');
   showTrapPill('WIN THE REWARD!');
@@ -1280,6 +1398,7 @@ async function cashOut() {
     refreshBalance();
   }
   state.done = true;
+  hideClue();
   hero.setMood('happy');
   S.sfx.cashOut();
   deathCam.target.copy(hero.root.position).setY(HERO_H * 0.5); deathCam.on = true;
@@ -1491,9 +1610,11 @@ async function revealBoard() {
   }
   ui.overlay.classList.add('verified'); // tuck the card away so the revealed board is visible
   const consistent = R.boardMatchesPath(masks, state.path);
-  ui.ovText.textContent = consistent
-    ? `✓ Board matches all ${state.path.length} of your steps: it was fixed before your first move.`
-    : '⚠ Board does not match your steps!';
+  const cluesOk = R.cluesMatchBoard(masks, state.clues);
+  const clueNote = state.clues.length ? ` Your ${state.clues.length} private clue${state.clues.length > 1 ? 's' : ''} match it too.` : '';
+  ui.ovText.textContent = !consistent ? '⚠ Board does not match your steps!'
+    : !cluesOk ? '⚠ Board does not match your clues!'
+      : `✓ Board matches all ${state.path.length} of your steps: it was fixed before your first move.${clueNote}`;
   if (MODE === 'chain' && chainApi.autoPlay()) { // the session key records it: no wallet prompt
     setVerify('Recording…');
     try { await chainApi.publishBoard(chainGameId, revealProof, stage); setVerify('Recorded onchain ✓'); }
@@ -1601,10 +1722,34 @@ function syncWalletUi() {
   document.body.classList.toggle('menu-open', show);
   w.home.hidden = chainOn;
   w.chain.hidden = !chainOn;
-  w.chipMode.textContent = chainOn ? 'SEPOLIA' : 'PRACTICE';
+  w.chipMode.textContent = (chainOn ? 'SEPOLIA' : 'PRACTICE') + (detective() ? ' · DETECTIVE' : '');
+  syncModeToggle();
   w.chipWallet.hidden = !chainOn;
 }
 const menuError = (msg) => { w.err.textContent = msg || ''; w.err.hidden = !msg; };
+
+// Classic ⇄ Detective toggle at the top of the menu (applies to practice and onchain; remembered across visits).
+const modeBtns = [...document.querySelectorAll('.modeToggle button')];
+const MODE_NOTE = {
+  classic: `Pure nerve · ×1.29 / ×1.94 per row · up to ${R.multiplierAfter(ROWS).toFixed(2)}×`,
+  detective: `A private FHE clue before every row · ×1.12 / ×1.54 · up to ${R.multiplierAfter(ROWS, 'detective').toFixed(2)}×`,
+};
+const detectiveOffline = () => MODE === 'chain' && detective() && !!chainApi && !chainApi.hasMode('detective');
+function syncModeToggle() {
+  for (const b of modeBtns) b.setAttribute('aria-checked', String(b.dataset.mode === GAME));
+  $('modeNote').textContent = detectiveOffline() ? 'Detective is not on Sepolia yet: try it in Practice.' : MODE_NOTE[GAME];
+  w.start.disabled = detectiveOffline();
+}
+for (const b of modeBtns) {
+  b.onclick = () => {
+    if (state.busy) return;
+    GAME = b.dataset.mode;
+    try { localStorage.setItem('ows_game', GAME); } catch { /* private mode */ }
+    if (MODE === 'chain' && chainApi.hasMode(GAME)) chainApi.useMode(GAME);
+    menuError('');
+    syncWalletUi();
+  };
+}
 async function refreshBalance(strict = false) {
   if (MODE !== 'chain' || !balanceShown) return null;
   try {
@@ -1628,14 +1773,20 @@ $('menuHelp').onclick = () => openHelp(true);
 for (const b of document.querySelectorAll('[data-stake]')) b.onclick = () => { w.stake.value = b.dataset.stake; };
 w.connect.onclick = guard(async () => {
   chainApi ??= await import('./chain.js');
+  if (chainApi.hasMode(GAME)) chainApi.useMode(GAME);
   const addr = await chainApi.connect(stage);
   MODE = 'chain'; menuOpen = false;
   w.addr.textContent = w.chipAddr.textContent = `${addr.slice(0, 6)}…${addr.slice(-4)}`;
   w.addr.href = w.chipAddr.href = chainApi.explorer(addr);
   reset();
   if (chainApi.balanceUnlocked()) { balanceShown = true; refreshBalance(); } // decrypt grant from earlier today
-  const id = await chainApi.activeGameId();
-  if (id !== 0n) await resumeGame(id);
+  const open = await chainApi.findActiveGame(); // a round left open in either mode
+  if (open) {
+    GAME = open.mode;
+    chainApi.useMode(GAME);
+    syncWalletUi();
+    await resumeGame(open.id);
+  }
 }, 'Connecting wallet…');
 w.practice.onclick = () => { MODE = 'practice'; menuOpen = true; menuError(''); reset(); };
 w.reveal.onclick = guard(async () => {
@@ -1649,6 +1800,7 @@ w.start.onclick = guard(async () => {
   const stakeAmt = Number(w.stake.value);
   if (!(stakeAmt > 0)) throw new Error('Enter a stake above 0');
   if (stakeAmt > chainApi.MAX_STAKE) throw new Error(`Max stake is ${chainApi.MAX_STAKE} cUSDT`);
+  if (!chainApi.hasMode(GAME)) throw new Error('Detective is not on Sepolia yet: try it in Practice');
   // An ERC-7984 transfer with too little balance silently moves 0. If the balance is already decrypted, check it
   // here; otherwise startGame checks the stake that actually landed (no extra wallet prompt either way).
   if (balanceShown) {
@@ -1657,7 +1809,10 @@ w.start.onclick = guard(async () => {
   }
   chainGameId = await chainApi.startGame(stakeAmt, stage);
   state.started = true;
-  riseTiles();
+  // Detective: the opening clue was computed in startGame; decrypt it (session key) while the board rises.
+  const opening = detective() ? chainApi.clue(chainGameId) : null;
+  opening?.catch(() => {});
+  riseTiles().then(() => { if (opening && state.row < 0 && state.alive) showClue(0, R.START_COL, opening); });
   syncWalletUi();
   refreshBalance();
   stage('Board encrypted onchain. Pick a tile: no more wallet prompts this round!');
@@ -1685,6 +1840,8 @@ async function resumeGame(id) {
     return stepTo(t);
   }
   stage(`Resumed round #${id} — row ${state.row + 1}/${ROWS}${autoOn ? '' : ' (started elsewhere: each move asks your wallet)'}`);
+  // Detective: bring back the clue about the row ahead (decrypted again, privately).
+  if (detective() && g.hint && g.hintRow === g.row && BigInt(g.hint) !== 0n) showClue(g.hintRow, g.hintCol, chainApi.clue(id));
 }
 
 // ---------- main loop ----------

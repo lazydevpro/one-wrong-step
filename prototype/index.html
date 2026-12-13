@@ -141,6 +141,12 @@
   .chips button{min-width:64px}
   #menu .hint{margin:0;font-size:12.5px;color:#7a879c;font-weight:500}
   #menuErr{margin:0;color:#c8402c;font-weight:700;font-size:14px}
+  /* Classic ⇄ Detective toggle (both practice and onchain) */
+  .modeToggle{display:flex;gap:4px;padding:4px;background:#eef3fa;border-radius:16px;box-shadow:inset 0 2px 0 rgba(36,50,77,.08)}
+  .modeToggle button{flex:1;font-size:16px;padding:8px 10px;border-radius:12px;background:transparent;color:#5b6b86;box-shadow:none;border:none}
+  .modeToggle button[aria-checked="true"]{background:#fff;color:var(--navy);box-shadow:0 3px 0 #c9d4e4}
+  .modeToggle button[aria-checked="true"][data-mode="detective"]{background:#3b2f6b;color:#fff;box-shadow:0 3px 0 #1f1840}
+  #modeNote{margin:-4px 0 0;font-size:12.5px;color:#5b6b86;font-weight:600}
   #busy{z-index:55}
   #busy .card{background:#fff;border-radius:22px;padding:22px 30px;max-width:420px;display:flex;align-items:center;gap:16px;
     box-shadow:0 8px 0 rgba(36,50,77,.18),0 20px 50px rgba(20,28,44,.3);font-weight:700;font-size:17px;color:var(--pill-text)}
@@ -236,6 +242,11 @@
 <div id="credits">Models: Boxing Gloves &amp; Anvil by Zsky (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC-BY 3.0</a>) · Quaternius, KelecikDev, CreativeTrio (CC0) via <a href="https://poly.pizza" target="_blank" rel="noopener">Poly Pizza</a></div>
 <div id="menu" hidden>
   <div class="card" role="dialog" aria-labelledby="menuTitle">
+    <div class="modeToggle" role="radiogroup" aria-label="Game mode">
+      <button role="radio" data-mode="classic" aria-checked="true">Classic</button>
+      <button role="radio" data-mode="detective" aria-checked="false">Detective</button>
+    </div>
+    <p id="modeNote"></p>
     <div id="menuHome">
       <h2 id="menuTitle">Ready to cross?</h2>
       <p class="sub">Nine rows. Hidden traps. One wrong step and it's over.</p>
@@ -284,12 +295,14 @@
       <li><b>Every safe tile grows your multiplier:</b> ×1.29 on rows 1–4, ×1.94 on rows 5–9.</li>
       <li><b>Cash out any time</b>, or cross all 9 rows to grab the treasure.</li>
       <li><b>One scout peek per round</b> secretly checks a tile before you step on it.</li>
+      <li><b>Detective mode:</b> before each row a private clue tells you how many traps sit in the 3 tiles of the next row nearest you (2 at the edges). Deduce, then step. Payouts are lower (×1.12 / ×1.54 per row, up to 13.5×) because clues make you much harder to catch.</li>
     </ul>
     <h3>What's confidential <span>Zama FHEVM</span></h3>
     <ul>
       <li>The trap board is generated <b>onchain as encrypted random numbers</b>. Nobody can read it while you play: not you, not the house, not the contract owner.</li>
       <li>Each step is checked against the encrypted row, and <b>only that one tile's result</b> is decrypted.</li>
       <li>Your scout peek is decrypted <b>privately, for you only</b>.</li>
+      <li>Detective clues are <b>counted by the contract on the encrypted board</b> (FHE, nothing decrypted) and only you can read them.</li>
       <li>Stake and payout move as <b>confidential tokens</b> (ERC-7984 cUSDT), so the amounts stay encrypted.</li>
       <li>When the round ends the whole board is published, and <b>Verify</b> checks it was fixed from the start.</li>
     </ul>

@@ -1,6 +1,6 @@
 # dependencies and build output
 node_modules/
-deploy/
+/deploy/
 coverage/
 coverage.json
 

@@ -2,6 +2,9 @@
 // everything confidential happens here: encrypted stake input, KMS public decryption of each step,
 // user decryption of balance / peek / payout, and the post-game board reveal.
 //
+// Two contracts share this adapter: Classic (OneWrongStep) and Detective (OneWrongStepDetective, which adds private
+// FHE-computed clues). useMode() picks one; both use the same cUSDT, session key and decryption grants.
+//
 // One wallet prompt per game: the browser keeps a small "session key" per player. startGame names it and tops
 // up its gas in the same transaction; after that the session key sends every step, KMS result, peek, cash out
 // and board record by itself. It can only act on games that name it, and payouts always go to the player.
@@ -26,6 +29,7 @@ const TOKEN_ABI = [
 const USDT_ABI = ['function mint(address to, uint256 amount)', 'function approve(address, uint256) returns (bool)'];
 const FAUCET_ABI = ['function drip()'];
 export const STATUS = ['None', 'Active', 'Lost', 'CashedOut', 'Won'];
+const ROWS = 9;
 export const DECIMALS = 6;
 export const MAX_STAKE = 1000; // matches the contract's maxStake (it caps larger stakes)
 export const toUnits = (v) => parseUnits(String(v), DECIMALS);
@@ -36,6 +40,15 @@ export const fmt = (v) => Number(formatUnits(v, DECIMALS)).toLocaleString(undefi
 // plus headroom. Only the shortfall is sent, so later rounds usually top up nothing.
 const ROUND_GAS = 16_000_000n;
 const MAX_TOP_UP = parseEther('0.05');
+
+// Game contracts per mode. Detective is optional: until it is deployed, chain-config.js has no `detective` entry and
+// the menu keeps onchain Detective switched off.
+const MODES = {
+  classic: { game: CHAIN.game, abi: CHAIN.abi, deployBlock: CHAIN.deployBlock },
+  detective: CHAIN.detective?.game ? CHAIN.detective : null,
+};
+const GAME_ADDRS = Object.values(MODES).filter(Boolean).map((m) => m.game);
+let cfg = MODES.classic;
 
 let provider, signer, me, game, token, usdt, fhe;
 let sdkReady = null;
@@ -66,7 +79,35 @@ async function sessFees() {
 export const isConfigured = () => !!(CHAIN && CHAIN.game);
 export const hasWallet = () => typeof window !== 'undefined' && !!window.ethereum;
 export const account = () => me;
-export const gameAddress = () => CHAIN?.game;
+export const gameAddress = () => cfg.game;
+export const hasMode = (m) => !!MODES[m];
+export const mode = () => (cfg === MODES.detective ? 'detective' : 'classic');
+
+/** Play Classic or Detective. Before connect() it only picks the contract; after, it rebinds the game contracts. */
+export function useMode(m) {
+  if (!MODES[m]) throw new Error(`${m} mode is not deployed on Sepolia yet`);
+  if (cfg === MODES[m]) return;
+  cfg = MODES[m];
+  auto = false;
+  resetLane();
+  payoutHandles.clear();
+  clues.clear();
+  if (signer) bindGame();
+}
+function bindGame() {
+  game = new Contract(cfg.game, cfg.abi, signer);
+  sessGame = padGas(new Contract(cfg.game, cfg.abi, sess));
+}
+
+/** Active round in either mode (to resume after a reload): { mode, id } or null. */
+export async function findActiveGame() {
+  for (const [m, c] of Object.entries(MODES)) {
+    if (!c) continue;
+    const id = await new Contract(c.game, c.abi, provider).activeGame(me);
+    if (id !== 0n) return { mode: m, id };
+  }
+  return null;
+}
 export const autoPlay = () => auto;
 
 /** Connect the wallet, switch to Sepolia, and boot the FHE SDK (WASM). */
@@ -92,13 +133,12 @@ export async function connect(onStage = () => {}) {
   provider.pollingInterval = 1000; // ethers polls receipts every 4 s by default; Sepolia blocks are 12 s
   signer = await provider.getSigner();
   me = await signer.getAddress();
-  game = new Contract(CHAIN.game, CHAIN.abi, signer);
   token = new Contract(CHAIN.cUSDT, TOKEN_ABI, signer);
   usdt = new Contract(CHAIN.USDT, USDT_ABI, signer);
   rpc = new JsonRpcProvider(CHAIN.rpc ?? 'https://ethereum-sepolia-rpc.publicnode.com', 11155111, { staticNetwork: true });
   rpc.pollingInterval = 1000;
   sess = sessionKey(me).connect(rpc);
-  sessGame = padGas(new Contract(CHAIN.game, CHAIN.abi, sess));
+  bindGame();
   sessDecrypt = null;
   decryptSession = loadDecryptSession();
   onStage('Loading Zama FHE SDK…');
@@ -211,6 +251,12 @@ function eventIn(receipt, name) {
   return null;
 }
 const payoutHandles = new Map(); // gameId → payout handle seen in a GameEnded event
+const clues = new Map(); // gameId → latest Detective clue seen in a HintReady event: { row, col, handle }
+function noteClue(id, rc) {
+  const h = eventIn(rc, 'HintReady');
+  if (h) clues.set(String(id), { row: Number(h.row), col: Number(h.col), handle: h.hintHandle });
+  return h ? clues.get(String(id)) : null;
+}
 
 /** Read the game until `ready(g)` holds (the wallet's node catching up), for paths without a fresh receipt. */
 async function gameWhen(id, ready, tries = 20) {
@@ -232,7 +278,7 @@ export const settled = () => mined;
 async function userSession() {
   if (decryptSession) return decryptSession;
   const keypair = fhe.generateKeypair();
-  const contracts = [CHAIN.game, CHAIN.cUSDT];
+  const contracts = [...GAME_ADDRS, CHAIN.cUSDT];
   const start = Math.floor(Date.now() / 1000);
   const days = 1;
   const eip712 = fhe.createEIP712(keypair.publicKey, contracts, start, days);
@@ -250,7 +296,7 @@ function loadDecryptSession() {
     const s = JSON.parse(localStorage.getItem(`ows_decrypt_${me.toLowerCase()}`));
     const contracts = (s?.contracts ?? []).map((c) => c.toLowerCase());
     const fresh = s && s.start + s.days * 86400 - 600 > Date.now() / 1000;
-    return fresh && contracts.includes(CHAIN.game.toLowerCase()) ? s : null;
+    return fresh && GAME_ADDRS.every((g) => contracts.includes(g.toLowerCase())) ? s : null;
   } catch { return null; }
 }
 
@@ -258,7 +304,7 @@ function loadDecryptSession() {
 async function sessionGrant() {
   if (sessDecrypt) return sessDecrypt;
   const keypair = fhe.generateKeypair();
-  const contracts = [CHAIN.game];
+  const contracts = [...GAME_ADDRS];
   const start = Math.floor(Date.now() / 1000);
   const days = 1;
   const eip712 = fhe.createEIP712(keypair.publicKey, contracts, start, days);
@@ -318,8 +364,8 @@ export async function faucet(amount = 100, onStage = () => {}) {
 }
 
 async function ensureOperator(onStage) {
-  if (await token.isOperator(me, CHAIN.game)) return;
-  await send(token.setOperator(CHAIN.game, Math.floor(Date.now() / 1000) + 365 * 86400), onStage, 'One-time: allow the game to take stakes');
+  if (await token.isOperator(me, cfg.game)) return;
+  await send(token.setOperator(cfg.game, Math.floor(Date.now() / 1000) + 365 * 86400), onStage, 'One-time: allow the game to take stakes');
 }
 
 // ------------------------------------------------------------------ game
@@ -335,7 +381,25 @@ export async function getGame(id) {
     peekUsed: g.peekUsed, peekCol: Number(g.peekCol), multiplier: Number(g.multiplierBps) / 1e4,
     stake: g.stake, payout: g.payout, pendingTrap: g.pendingTrap, peekResult: g.peekResult, boardVerified: g.boardVerified,
     session: g.session,
+    // Detective only: the latest private clue (row it is about, column it is centred on, encrypted count).
+    hintRow: g.hintRow === undefined ? null : Number(g.hintRow), hintCol: g.hintCol === undefined ? null : Number(g.hintCol),
+    hint: g.hint ?? null,
   };
+}
+
+/**
+ * Detective: privately decrypt the player's current clue (traps among the next row's tiles next to the hero).
+ * Returns { row, col, n } or null when this round has no clue (Classic, or none yet).
+ */
+export async function clue(id) {
+  let c = clues.get(String(id));
+  if (!c) {
+    const g = await getGame(id);
+    if (!g.hint || g.hint === ZeroHash) return null;
+    c = { row: g.hintRow, col: g.hintCol, handle: g.hint };
+  }
+  const [v] = await userDecrypt([{ handle: c.handle, contractAddress: cfg.game }]);
+  return { row: c.row, col: c.col, n: Number(v) };
 }
 
 /** Resuming a round: auto-play continues if it was started with this browser's session key. */
@@ -349,7 +413,7 @@ export async function adopt(id) {
 /** Columns stepped on so far (from StepResolved events), oldest first. */
 export async function path(id) {
   try {
-    const ev = await game.queryFilter(game.filters.StepResolved(id), CHAIN.deployBlock ?? 0);
+    const ev = await game.queryFilter(game.filters.StepResolved(id), cfg.deployBlock ?? 0);
     return ev.map((e) => ({ row: Number(e.args.row), col: Number(e.args.col), trap: e.args.trap }));
   } catch { return []; }
 }
@@ -358,18 +422,19 @@ export async function path(id) {
 export async function startGame(stake, onStage = () => {}) {
   await ensureOperator(onStage);
   onStage('Encrypting your stake…');
-  const input = fhe.createEncryptedInput(CHAIN.game, me);
+  const input = fhe.createEncryptedInput(cfg.game, me);
   input.add64(parseUnits(String(stake), DECIMALS));
   const [{ handles, inputProof }, value] = await Promise.all([input.encrypt(), gasTopUp()]);
   const rc = await send(game.startGame(handles[0], inputProof, sess.address, { value }), onStage, 'Start round');
   const id = eventIn(rc, 'GameStarted')?.gameId ?? (await gameIdWhenVisible());
+  noteClue(id, rc); // Detective: the opening clue is computed in the same transaction
   auto = true;
   resetLane();
   // An ERC-7984 transfer with too little balance silently moves 0. Check the stake that actually landed
   // (privately, via the session key) and give the round up if it is empty.
   onStage('Checking your encrypted stake…');
   const g = await gameWhen(id, (x) => x.stake !== ZeroHash);
-  const [staked] = await userDecrypt([{ handle: g.stake, contractAddress: CHAIN.game }]);
+  const [staked] = await userDecrypt([{ handle: g.stake, contractAddress: cfg.game }]);
   if (BigInt(staked) === 0n) {
     await act((c) => c.forfeit(id), 'Closing the empty round', onStage).catch(() => {});
     throw new Error('Not enough cUSDT for that stake — tap +100 test cUSDT');
@@ -412,11 +477,16 @@ async function revealPending(id, onStage, wait = !auto, known = null) {
   const res = await publicDecrypt([handle]);
   const trap = Boolean(res.clearValues[handle]);
   const applied = act((c) => c.resolveStep(id, res.abiEncodedClearValues, res.decryptionProof), trap ? 'Recording the trap' : 'Recording the safe step', wait ? onStage : () => {})
-    .then((rc) => { const end = eventIn(rc, 'GameEnded'); if (end) payoutHandles.set(String(id), end.payoutHandle); return rc; });
+    .then((rc) => { const end = eventIn(rc, 'GameEnded'); if (end) payoutHandles.set(String(id), end.payoutHandle); noteClue(id, rc); return rc; });
   if (wait) await applied;
   else applied.catch(() => {}); // a failure resurfaces on the next action (StepPending → resolvePending)
   const multiplier = Number((await mults)[trap ? 0 : 1]) / 1e4;
-  return { trap, game: { multiplier, row: trap ? row : row + 1 } };
+  // Detective: resolveStep computes the next clue under FHE; it can be decrypted once that transaction is mined.
+  const next = !trap && mode() === 'detective' && row + 1 < ROWS
+    ? applied.then((rc) => (noteClue(id, rc) ? clue(id) : null))
+    : null;
+  next?.catch(() => {});
+  return { trap, game: { multiplier, row: trap ? row : row + 1 }, clue: next };
 }
 
 /** Finish a step whose result never got applied (after a reload or a failed relay). */
@@ -429,7 +499,7 @@ export async function peek(id, col, onStage = () => {}) {
   const rc = await act((c) => c.peek(id, col), 'Scouting the tile', onStage);
   onStage('Privately decrypting the scouted tile…');
   const handle = eventIn(rc, 'Peeked')?.resultHandle ?? (await gameWhen(id, (g) => g.peekResult !== ZeroHash)).peekResult;
-  const [v] = await userDecrypt([{ handle, contractAddress: CHAIN.game }]);
+  const [v] = await userDecrypt([{ handle, contractAddress: cfg.game }]);
   return Boolean(v);
 }
 
@@ -447,7 +517,7 @@ export async function payout(id, onStage = () => {}) {
     ?? (await gameWhen(id, (g) => g.payout !== ZeroHash || STATUS[Number(g.status)] === 'Lost', 10)).payout;
   if (handle === ZeroHash) return 0n;
   onStage('Decrypting your payout…');
-  const [v] = await userDecrypt([{ handle, contractAddress: CHAIN.game }]);
+  const [v] = await userDecrypt([{ handle, contractAddress: cfg.game }]);
   return BigInt(v);
 }
 

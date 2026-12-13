@@ -15,6 +15,7 @@ Built for the Zama Developer Program, Season 5: Confidential Gaming.
 | **Demo video (3 min)** | VIDEO_LINK                                                                                                                                                                                                                                    |
 | **X thread**           | X_THREAD_LINK                                                                                                                                                                                                                                 |
 | **Game contract**      | [`0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208`](https://sepolia.etherscan.io/address/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) on Sepolia · [verified source](https://repo.sourcify.dev/11155111/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) |
+| **Detective contract** | [`0x78F138E2f056FF0c2C89432188393a20e1303e00`](https://sepolia.etherscan.io/address/0x78F138E2f056FF0c2C89432188393a20e1303e00) on Sepolia · [verified source](https://repo.sourcify.dev/11155111/0x78F138E2f056FF0c2C89432188393a20e1303e00) |
 
 ![Gameplay: the hero mid-bridge, glowing tiles are the next row's choices](docs/media/gameplay.png)
 
@@ -26,6 +27,10 @@ The trap layout is **generated and stored encrypted onchain** with Zama FHEVM. T
 against the encrypted board and reveals **one bit**: trap or safe. Stakes and payouts are **confidential
 ERC-7984 cUSDT**. When the round ends, the whole board becomes publicly decryptable, so anyone can prove it
 was fixed before the first move.
+
+**Detective mode** turns luck into deduction. Before every row, the contract counts the traps next to you in the
+row ahead **on the encrypted board**, and only you can decrypt that number. See
+[Detective mode](#detective-mode-private-fhe-clues).
 
 ---
 
@@ -118,6 +123,7 @@ pipelined behind it. While a tile decrypts, it trembles and the music muffles, s
 |                                        |              | **Everyone** (public decryption)                            | After the round ends, for verification                         |
 | Result of one step                     | `ebool`      | Everyone                                                    | Right after that step: **only that tile's bit**                |
 | Scout peek result                      | `ebool`      | **The player and their session key only** (ACL `FHE.allow`) | Immediately                                                    |
+| Detective clue (traps next to you)     | `euint8`     | **The player and their session key only**                   | Before every row; never made public (the board is, afterwards) |
 | Stake                                  | `euint64`    | The player and their session key                            | Always                                                         |
 | Payout (`stake × multiplier`)          | `euint64`    | The player and their session key                            | After cash-out or a win                                        |
 | cUSDT balances                         | `euint64`    | The balance owner (ERC-7984)                                | Always                                                         |
@@ -237,11 +243,45 @@ sides):
 
 <p align="center"><img src="docs/media/phone.png" alt="Phone layout, portrait" width="260"></p>
 
+### Detective mode: private FHE clues
+
+Classic is pure nerve plus one scout peek. **Detective** adds a deduction layer, picked with the Classic ⇄
+Detective toggle at the top of the start menu, in Practice and onchain alike.
+
+- **The clue.** Standing on column _c_, you learn how many traps sit in the **next row** on columns _c-1, c,
+  c+1_ (two tiles at the edges). The first clue covers the three middle tiles of row 1, then a new one arrives
+  after every safe step. It floats over your tile as a badge (green 0 → red "all of them") with a dashed outline
+  around the tiles it counts.
+- **Computed on ciphertext.** `OneWrongStepDetective` never decrypts the board to make a clue. It takes the
+  encrypted row mask, keeps the window bits and counts them with `v - (v >> 1) - (v >> 2)`, which is the popcount
+  of a value of 3 bits or fewer. That is six `euint8` operations (one scalar `and`, three scalar `shr`, two
+  `sub`), about **309 k HCU** per clue against limits of 20 M per tx and 5 M depth. The result is ACL-granted to the
+  player and their session key only, and the browser reads it with a user decryption (no wallet prompt).
+- **Two private channels.** Every row now has a public one-bit result (the step) and a private count (the clue).
+  The house, other players and the relayer that submits `resolveStep` never learn the clue. The tests check
+  this, including when a stranger relays the step.
+- **Live on Sepolia** at [`0x78F138E2f056FF0c2C89432188393a20e1303e00`](https://sepolia.etherscan.io/address/0x78F138E2f056FF0c2C89432188393a20e1303e00), with a 1,000,000 cUSDT bankroll and
+  Sourcify-verified source. A real round through Zama's relayer and KMS (`ows:smoke --detective`) decrypted the opening
+  clue (0) and the next one (2) privately, cashed out at 1.1222×, and both clues matched the published board.
+  `ows:verify --detective` passes.
+- **Still provable.** After the round, the published board reproduces every clue. Verify checks your steps and
+  your clues (`rules.cluesMatchBoard`), and `ows:smoke --detective` does the same from the CLI.
+- **Priced for skill.** Following the clues raises survival from 75 % to ~86 % on rows 1–4, from 50 % to ~63 % on
+  rows 5–9, and the chance of clearing all nine rows from 1 % to ~5.6 %. With Classic's multipliers the house
+  would lose 12–23 % per row. Detective pays ×1.1222 / ×1.5353 per row (up to **13.53×**), which keeps the same
+  3 % edge against a careful detective, and less careful players pay more. Both factors are constructor
+  immutables, and `prototype/test/rules.test.mjs` checks the edge by simulation.
+- **Same contract surface.** It is a sibling contract, not an edit. `OneWrongStep.sol` is deployed and
+  Sourcify-verified, and nothing in it is `virtual`. Detective keeps every Classic rule (session key, peek, cash
+  out, replay protection, public board) and adds `HintReady` events, `hint` / `hintRow` / `hintCol` in
+  `getGame`, and `hintWindow(col)`. Spec: [`docs/plans/detective.md`](docs/plans/detective.md).
+
 ## 6. Live on Sepolia
 
 | Contract                             | Address                                                                                                                         | Source                                                                                                 |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | OneWrongStep                         | [`0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208`](https://sepolia.etherscan.io/address/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) | [Sourcify, exact match](https://repo.sourcify.dev/11155111/0x3cA90F5808971C8AEa4493b1dCF59dE8a49e7208) |
+| OneWrongStepDetective                | [`0x78F138E2f056FF0c2C89432188393a20e1303e00`](https://sepolia.etherscan.io/address/0x78F138E2f056FF0c2C89432188393a20e1303e00) | [Sourcify, exact match](https://repo.sourcify.dev/11155111/0x78F138E2f056FF0c2C89432188393a20e1303e00) |
 | Faucet (mint + wrap in one tx)       | [`0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF`](https://sepolia.etherscan.io/address/0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF) | [Sourcify, exact match](https://repo.sourcify.dev/11155111/0x85eC6A7Ebdd42C4AE886Ef52aeFFFC645A60AEfF) |
 | cUSDT: Zama's `cUSDTMock` (ERC-7984) | `0x4E7B06D78965594eB5EF5414c357ca21E1554491`                                                                                    | Zama                                                                                                   |
 | USDT mock (underlying)               | `0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0`                                                                                    | Zama                                                                                                   |
@@ -272,22 +312,25 @@ Gas measured on Sepolia (FHE operations cost more there than on the local mock):
 ```
 chain/                       Hardhat + FHEVM
   contracts/OneWrongStep.sol   the game (one contract, 326 lines, NatSpec-documented)
+  contracts/OneWrongStepDetective.sol   Detective mode: same game + private FHE clues (sibling contract)
   contracts/Faucet.sol         test-token faucet: mint mock USDT + wrap to cUSDT in one tx
   contracts/mocks/             local stand-ins for Zama's Sepolia USDT / cUSDT (tests only)
   test/OneWrongStep.ts         18 tests on the FHEVM mock (HCU limits enforced)
-  tasks/OneWrongStep.ts        ows:smoke (real round on Sepolia), ows:verify (fairness audit)
+  test/OneWrongStepDetective.ts  8 tests: clue correctness, privacy, edges, post-game audit
+  tasks/OneWrongStep.ts        ows:smoke (real round on Sepolia), ows:verify (fairness audit); --detective for both
   deploy/deploy.ts             deploys game + faucet, seeds bankroll, writes prototype/chain-config.js
+  deploy/detective.ts          deploys OneWrongStepDetective (--tags Detective), seeds its bankroll
   deployments/sepolia/         deployment records + exact solc input (used for Sourcify verification)
 prototype/                   the game client: plain ES modules, no bundler
   index.html                   UI shell: menu, HUD, result screen, How-to-play
   main.js                      three.js scene, game loop, animations, UI flow
-  rules.js                     pure game rules shared with the contract (odds, multiplier, verify check)
+  rules.js                     pure game rules shared with the contracts (odds, multipliers, clues, verify checks)
   chain.js                     ethers + Zama relayer SDK: encrypt, decrypt, session key, tx pipelining
   audio.js                     synthesized SFX + adaptive music (Web Audio)
   assets.js, weapons.js, look.js   procedural models, trap props, renderer/lighting
-  test/rules.test.mjs          9 unit tests (node --test)
+  test/rules.test.mjs          14 unit tests (node --test)
   scripts/build-site.mjs       static build: traces imports, ships only what's loaded, adds COOP/COEP
-docs/plans/                  design specs: contracts.md (rules, token, acceptance), one-signature.md
+docs/plans/                  design specs: contracts.md (rules, token, acceptance), one-signature.md, detective.md
 docs/media/                  screenshots used in this README
 ```
 
@@ -329,10 +372,11 @@ side and phone views.
 
 ```bash
 cd chain && npm install
-npm test               # 18 tests on the FHEVM mock
+npm test               # 26 tests on the FHEVM mock (Classic + Detective)
 npm run coverage       # solidity-coverage
 npm run lint           # solhint + eslint + prettier
 npx hardhat --network sepolia ows:verify --game 12   # audit any finished Sepolia round (read-only)
+npx hardhat --network sepolia ows:verify --detective  # same for the latest Detective round
 ```
 
 **Deploy your own** (Sepolia). Keys are stored by Hardhat's `vars`, never in the repo:
@@ -341,6 +385,8 @@ npx hardhat --network sepolia ows:verify --game 12   # audit any finished Sepoli
 npx hardhat vars set PRIVATE_KEY          # funded Sepolia deployer
 npm run deploy:sepolia                    # game + faucet, seeds 1,000,000 cUSDT bankroll, writes prototype/chain-config.js
 npx hardhat --network sepolia ows:smoke   # plays a real round through Zama's relayer + KMS
+npx hardhat deploy --network sepolia --tags Detective    # Detective contract + bankroll (Classic untouched)
+npx hardhat --network sepolia ows:smoke --detective      # real Detective round: decrypts the clues, checks them
 npm run verify:sourcify -- <address> OneWrongStep
 ```
 
@@ -352,9 +398,9 @@ npm run verify:sourcify -- <address> OneWrongStep
 
 |                                   |                                                                                                        |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Contract tests**                | 18 Hardhat tests on the FHEVM mock with HCU limits enforced (`chain/test/OneWrongStep.ts`)             |
+| **Contract tests**                | 26 Hardhat tests on the FHEVM mock with HCU limits enforced (18 Classic + 8 Detective)                 |
 | **Coverage** (`OneWrongStep.sol`) | **100 %** statements · **100 %** functions · **100 %** lines · **98 %** branches (`Faucet.sol`: 100 %) |
-| **Frontend tests**                | 9 unit tests for the shared rules (`prototype/test/rules.test.mjs`)                                    |
+| **Frontend tests**                | 14 unit tests for the shared rules, incl. clues and Detective's edge (`prototype/test/rules.test.mjs`) |
 | **Lint**                          | solhint (0 warnings), ESLint, Prettier, `tsc --noEmit`: all clean                                      |
 | **CI**                            | GitHub Actions runs lint + contract tests + frontend tests on every push                               |
 | **Live audit**                    | `ows:verify` passes on all 12 rounds played on the Sepolia contract so far (3 cash-outs, 9 deaths)     |
@@ -375,6 +421,14 @@ What the contract tests cover:
   - Gas money is forwarded, or refunded when there is no session key.
   - If forwarding fails, the whole start reverts.
 - **Misuse.** Bad columns, early `publishBoard`, acting on finished rounds, and double peeks all revert.
+- **Detective clues.**
+  - Every clue matches the mock-decrypted board, from the opening clue through a full 9-row win and at both
+    edge columns.
+  - Clues are readable by the player and session key only: not by another player, the house, or public
+    decryption, even after the round.
+  - There is no clue after a trap or after the last row.
+  - The published board reproduces every `HintReady` clue.
+  - Bad multiplier factors are rejected at deploy.
 
 Design specs and acceptance criteria live in [`docs/plans/`](docs/plans/).
 
@@ -403,8 +457,6 @@ These are deliberate choices, stated so they can be judged:
 
 ## 11. Roadmap
 
-- **Detective mode:** tiles reveal FHE-computed hints, such as how many traps sit next to them in the row
-  ahead, computed on the encrypted board. Deduction then beats pure luck.
 - **Race mode:** several players on one encrypted board, each with private peeks.
 - **Mainnet:** deploy against Zama's mainnet confidential tokens.
 
