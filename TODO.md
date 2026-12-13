@@ -65,6 +65,6 @@
   - [x] Frontend: Classic ⇄ Detective menu toggle, clue badge + dashed window outline, Verify also checks clues; practice verified in browser #frontend
   - [x] Deploy scripts versioned (`chain/deploy/`, root .gitignore narrowed to `/deploy/`), `--tags Detective`, `ows:smoke --detective` / `ows:verify --detective` (dry-run passed on a local node) #contracts
   - [x] Deployed to Sepolia `0x78F138E2f056FF0c2C89432188393a20e1303e00` (1M cUSDT bankroll), Sourcify exact match; `ows:smoke --detective` real round passed (clues 0 and 2 decrypted privately, matched the board), `ows:verify --detective` FAIR #contracts
-  - [ ] Rebuild + redeploy the Vercel site #frontend
+  - [x] Site rebuilt + redeployed: one-wrong-step.vercel.app serves the Detective toggle + contract (COOP/COEP on, /.env 404) #frontend
   - [ ] Play one onchain Detective round in the browser with MetaMask (you) #frontend
 - [ ] Race mode (multiplayer on one encrypted board) #stretch
