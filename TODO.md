@@ -55,7 +55,7 @@
 
 ## Next
 - [x] Clearer rewards: menu "win up to X cUSDT (76.87×)" (live with the stake), Practice "win up to 76.87×", HUD "Next safe tile → N×", cash-out button shows its live value (cUSDT onchain, × in practice); Etherscan links: game contract in the onchain menu, "View the onchain record ↗" (BoardVerified tx) after Verify; onchain button copy simplified #ui
-- [x] Constant 3% house edge (v2 contract `0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6`, Sourcify verified, 1M cUSDT bankroll): fair odds minus 3% taken once (0.97 / P(reach row)), exact P(safe) incl. the all-trap fix, priced + committing scout peek (v1 free peek let optimal play return 131%). Exact solve: best possible return 97.06%. Odds page `odds.html` (math, cash-out table, simulator, casino comparison). 20 contract tests, 12 frontend tests; Sepolia smoke with a peek + `ows:verify` FAIR #contracts #ui
+- [x] Constant 3% house edge (v2 contract `0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6`, Sourcify verified, 1M cUSDT bankroll): fair odds minus 3% taken once (0.97 / P(reach row)), exact P(safe) incl. the all-trap fix, priced + committing scout peek (v1 free peek let optimal play return 131%). Exact solve: best possible return 97.06%. Odds page and exact-solve tests kept internal (`internal/`, gitignored, not deployed). 20 contract tests, 12 frontend tests; Sepolia smoke with a peek + `ows:verify` FAIR #contracts #ui
 - [x] Silent 1080p30 clips in `submission/clips/` (controlled win, all 12 deaths, normal game) via a virtual-clock CDP recorder #submission
 - [ ] Record the 3-min video (real person): script in `submission/video-script.md` (you) #submission
 - [ ] Post the X thread: draft in `submission/x-thread.md` (you) #submission

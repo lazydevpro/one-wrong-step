@@ -12,9 +12,8 @@ Built for the Zama Developer Program, Season 5: Confidential Gaming.
 |                        |                                                                                                                                                                                                                                               |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Play**               | **<https://one-wrong-step.vercel.app>** (Practice needs nothing; onchain needs a Sepolia wallet)                                                                                                                                              |
-| **Demo video (3 min)** | VIDEO_LINK                                                                                                                                                                                                                                    |
-| **X thread**           | X_THREAD_LINK                                                                                                                                                                                                                                 |
-| **Odds & house edge**  | **<https://one-wrong-step.vercel.app/odds.html>**: exact odds, payouts and the proof that no strategy beats the 3% edge                                                                                                                       |
+| **Demo video (3 min)** | https://youtu.be/K5ZaNdJtiN8                                                                                                                                                                                                                                    |
+| **X thread**           | https://x.com/lazydevpro/status/2132771974460174504                                                                                                                                                                                                                                 |
 | **Game contract**      | [`0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6`](https://sepolia.etherscan.io/address/0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6) on Sepolia · [verified source](https://repo.sourcify.dev/11155111/0xaaA7Fe16558e4A383ee167F787aEa50ABBF351a6) |
 
 ![Gameplay: the hero mid-bridge, glowing tiles are the next row's choices](docs/media/gameplay.png)
@@ -204,9 +203,7 @@ row gets one tile cleared): ×1.3329 on rows 1–4 (×1.2929 on row 1, which car
 of 51% on rows 5–9), so it pays its own fair factor instead (×1.0662 / ×1.3114), and the player must step on that
 row before cashing out. Otherwise "peek, then quit on a trap" would be a free option. An exact solve over every
 strategy (when to cash out, which tiles, whether and where to peek, including the 52/256 vs 51/256 bias of the
-cleared tile) gives a **best possible return of 97.06%**. The full math, a live simulator and a comparison with
-casino games (3% sits next to European roulette's 2.7%) are on the
-[odds page](https://one-wrong-step.vercel.app/odds.html). Basis-point factors are rounded down, identical in the
+cleared tile) gives a **best possible return of 97.06%**. Basis-point factors are rounded down, identical in the
 contract and the frontend, and tested on both sides.
 
 ## 5. Gameplay and UX
@@ -298,11 +295,10 @@ prototype/                   the game client: plain ES modules, no bundler
   index.html                   UI shell: menu, HUD, result screen, How-to-play
   main.js                      three.js scene, game loop, animations, UI flow
   rules.js                     pure game rules shared with the contract (odds, multiplier, verify check)
-  odds.js + odds.html          exact odds, house-edge proof (solves every strategy) and simulator page
   chain.js                     ethers + Zama relayer SDK: encrypt, decrypt, session key, tx pipelining
   audio.js                     synthesized SFX + adaptive music (Web Audio)
   assets.js, weapons.js, look.js   procedural models, trap props, renderer/lighting
-  test/rules.test.mjs          9 unit tests (node --test)
+  test/rules.test.mjs          11 unit tests (node --test)
   scripts/build-site.mjs       static build: traces imports, ships only what's loaded, adds COOP/COEP
 docs/plans/                  design specs: contracts.md (rules, token, acceptance), one-signature.md
 docs/media/                  screenshots used in this README
@@ -371,7 +367,7 @@ npm run verify:sourcify -- <address> OneWrongStep
 | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | **Contract tests**                | 20 Hardhat tests on the FHEVM mock with HCU limits enforced (`chain/test/OneWrongStep.ts`)             |
 | **Coverage** (`OneWrongStep.sol`) | **100 %** statements · **100 %** functions · **100 %** lines · **98 %** branches (`Faucet.sol`: 100 %) |
-| **Frontend tests**                | 12 unit tests for the shared rules and the exact house-edge solve (`prototype/test/rules.test.mjs`)    |
+| **Frontend tests**                | 11 unit tests for the shared rules and the 3% house edge (`prototype/test/rules.test.mjs`)              |
 | **Lint**                          | solhint (0 warnings), ESLint, Prettier, `tsc --noEmit`: all clean                                      |
 | **CI**                            | GitHub Actions runs lint + contract tests + frontend tests on every push                               |
 | **Live audit**                    | `ows:verify` passes on every Sepolia round audited (12 on v1, plus the current contract's rounds)      |

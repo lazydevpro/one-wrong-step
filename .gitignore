@@ -16,6 +16,7 @@ coverage.json
 .vscode/
 research.md
 submission/
+internal/
 *.log
 
 # design reference images (not needed to build or run)

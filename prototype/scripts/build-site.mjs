@@ -55,8 +55,6 @@ for (const e of fs.readdirSync(out)) if (e !== '.vercel') fs.rmSync(path.join(ou
 copy('index.html');
 trace('main.js');
 trace('chain.js'); // loaded lazily by main.js (dynamic import)
-copy('odds.html'); // the odds & house-edge page
-trace('odds.js');
 copy('models');
 // Fonts: CSS + the woff/woff2 files it points to.
 for (const pkg of ['@fontsource/fredoka', '@fontsource/lilita-one']) copy(`node_modules/${pkg}`);
